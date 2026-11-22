@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-"""从 CAD 提取灯窗轮廓，补成平面，再按轮廓生成红色贴图。
+"""从 CAD 提取灯窗轮廓，补成平面，再按轮廓生成红色/蓝色贴图。
 
 流程：
   1. 从 mesh 的顶面（z≈17mm）提取开孔轮廓
   2. 在 z=17mm 处补上平面（灯窗原来是通孔，没有面可涂）
-  3. 按同一轮廓生成 2048² 贴图
+  3. 按同一轮廓生成 2048² 贴图（--color red|blue）
   4. 平面投影 UV，导出 OBJ
 
 用法：
     python3 tools/make_mark_from_cad.py \
         --mesh .../energy_unit.obj \
         --out  .../energy_unit_textured.obj
+
+    # 蓝队版本（输出到独立目录，避免和红色版共用 material.mtl/part4_mark.png）
+    python3 tools/make_mark_from_cad.py \
+        --mesh .../energy_unit.obj \
+        --out  .../models/blue/energy_unit_textured.obj \
+        --color blue
 """
 
 import argparse
@@ -102,7 +108,21 @@ def fill_geometry(win, z=TOP_Z):
     return np.array(verts, float), np.array(faces, int)
 
 
-def build_texture(win, size):
+COLORS = {
+    "red": (255, 0, 0),
+    "blue": (0, 0, 255),
+}
+
+
+def mix_white(color, t):
+    """把颜色向白色混合，t=0 纯色，t=1 纯白。"""
+    t = max(0.0, min(1.0, float(t)))
+    return tuple(int(round(c * (1.0 - t) + 255.0 * t)) for c in color)
+
+
+def build_texture(win, size, color=(255, 0, 0), glow_sigma=18.0,
+                  glow_strength=0.5, whiten_core=0.65, whiten_glow=0.0):
+    """生成黑底灯窗贴图；核心向白色混合，周围烘焙一圈队伍色光晕。"""
     h, w = win.shape
     u = (np.arange(size) + 0.5) / size
     X = (u - 0.5) * UV_SPAN
@@ -110,8 +130,19 @@ def build_texture(win, size):
     cols = np.clip(((X - X0) / RES).astype(int), 0, w - 1)
     rows = np.clip(((Y0 - Y) / RES).astype(int), 0, h - 1)
     sel = win[np.ix_(rows, cols)] > 0
+
+    core = mix_white(color, whiten_core)
+    glow_color = mix_white(color, whiten_glow)
     img = np.zeros((size, size, 3), np.uint8)
-    img[sel] = (255, 0, 0)
+    img[sel] = core
+
+    if glow_strength > 0 and glow_sigma > 0:
+        mask = (sel.astype(np.uint8) * 255)
+        halo = cv2.GaussianBlur(mask, (0, 0), glow_sigma)
+        halo = halo.astype(np.float32) / 255.0 * glow_strength
+        out = img.astype(np.float32)
+        out += halo[..., None] * np.array(glow_color, np.float32)
+        img = np.clip(out, 0, 255).astype(np.uint8)
     return Image.fromarray(img)
 
 
@@ -120,6 +151,17 @@ def main():
     ap.add_argument("--mesh", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--size", type=int, default=2048)
+    ap.add_argument("--color", choices=sorted(COLORS), default="red",
+                    help="灯窗颜色（默认 red）")
+    ap.add_argument("--glow-sigma", type=float, default=18.0,
+                    help="灯窗光晕的高斯半径（贴图像素，0=关闭，默认 18）")
+    ap.add_argument("--glow-strength", type=float, default=0.5,
+                    help="灯窗光晕强度 0~1（0=关闭，默认 0.5）")
+    ap.add_argument("--whiten-core", type=float, default=0.65,
+                    help="灯窗核心向白色混合的比例 0~1（默认 0.65，"
+                         "越大越接近白热 LED）")
+    ap.add_argument("--whiten-glow", type=float, default=0.0,
+                    help="光晕向白色混合的比例 0~1（默认 0.0，保留纯队伍色）")
     args = ap.parse_args()
 
     m = trimesh.load(args.mesh, process=False)
@@ -162,11 +204,17 @@ def main():
         process=False)
     out_mesh.visual = TextureVisuals(
         uv=np.vstack([uv_top, uv_rest]),
-        material=SimpleMaterial(image=build_texture(win, args.size),
-                                name="part4_mark"))
+        material=SimpleMaterial(
+            image=build_texture(win, args.size, COLORS[args.color],
+                                args.glow_sigma, args.glow_strength,
+                                args.whiten_core, args.whiten_glow),
+            name="part4_mark"))
 
     out = os.path.abspath(args.out)
     out_mesh.export(out)
+    print(f"灯窗颜色: {args.color}，光晕: sigma={args.glow_sigma}px "
+          f"strength={args.glow_strength}，白化: core={args.whiten_core} "
+          f"glow={args.whiten_glow}")
     print("已导出:", out, "| 面数:", len(out_mesh.faces))
 
 

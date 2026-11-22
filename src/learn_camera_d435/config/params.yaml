@@ -48,6 +48,13 @@ yolo_detector:
 foundationpose:
   ros__parameters:
     mesh_path: /home/cheng/learn_ws/src/learn_camera_d435/models/energy_unit_textured.obj
+    # 队伍颜色对应的 MARK 灯条模型（红/蓝）。启动视觉检测时会先询问
+    # 我方是红队还是蓝队，默认检测“我方颜色”；launch 通过 target_color
+    # 参数覆盖下面两个路径之一（例如检测对面颜色）。先用
+    # tools/make_mark_from_cad.py --color blue 生成
+    # models/blue/energy_unit_textured.obj。
+    mesh_path_red: /home/cheng/learn_ws/src/learn_camera_d435/models/energy_unit_textured.obj
+    mesh_path_blue: /home/cheng/learn_ws/src/learn_camera_d435/models/blue/energy_unit_textured.obj
     mesh_scale: 1.0
 
     mask_mode: sam

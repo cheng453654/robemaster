@@ -52,12 +52,17 @@ models/energy_unit.obj        3180 面，bounds [-0.05,-0.0545,0] ~ [0.05,0.0545
 ### 2.3 带贴图版本
 
 ```
-models/energy_unit_textured.obj   3232 面（补了 52 个灯窗面）
+models/energy_unit_textured.obj   3232 面（补了 52 个灯窗面）  红队 MARK
 models/material.mtl
 models/part4_mark.png
+
+models/blue/energy_unit_textured.obj   3232 面               蓝队 MARK
+models/blue/material.mtl
+models/blue/part4_mark.png
 ```
 
-三个文件必须同目录。OBJ 本身不存颜色。
+每个版本的三件套必须同目录。OBJ 本身不存颜色，颜色由 MTL 引用的 PNG 决定。
+红/蓝两个版本几何完全相同，只有灯窗颜色不同（红色 `(255,0,0)` / 蓝色 `(0,0,255)`）。
 
 ---
 
@@ -87,17 +92,48 @@ models/part4_mark.png
 布局：**左上、左下、右下 三个 L + 右上角一组方块**（3 个小块）。
 MARK 在 y 方向不居中（中心偏 +4.75 mm），这是 CAD 原样，不是错误。
 
-### 3.3 重新生成
+### 3.3 重新生成（红/蓝）
 
 ```bash
 cd /home/cheng/learn_ws
+# 红色（我方红队 / 默认）
 /home/cheng/miniconda3/envs/foundationpose_ros/bin/python \
   src/learn_camera_d435/tools/make_mark_from_cad.py \
   --mesh src/learn_camera_d435/models/energy_unit.obj \
-  --out  src/learn_camera_d435/models/energy_unit_textured.obj
+  --out  src/learn_camera_d435/models/energy_unit_textured.obj \
+  --color red
+
+# 蓝色（我方蓝队，或检测蓝队目标）
+mkdir -p src/learn_camera_d435/models/blue
+/home/cheng/miniconda3/envs/foundationpose_ros/bin/python \
+  src/learn_camera_d435/tools/make_mark_from_cad.py \
+  --mesh src/learn_camera_d435/models/energy_unit.obj \
+  --out  src/learn_camera_d435/models/blue/energy_unit_textured.obj \
+  --color blue
 ```
 
 脚本做的事：射线/栅格提取顶面 → 找开孔 → earcut 补面 → 平面投影 UV → 生成 2048² 贴图。
+输出目录里会生成 `energy_unit_textured.obj`、`material.mtl`、`part4_mark.png` 三件套。
+
+贴图默认会**烘焙一圈柔和光晕**，并让灯窗中心接近白热、光晕保留队伍色：
+
+```bash
+--glow-sigma 18       # 光晕高斯半径（贴图像素），默认 18
+--glow-strength 0.5   # 光晕强度 0~1，默认 0.5
+--glow-strength 0     # 关闭光晕，恢复纯色灯窗
+
+--whiten-core 0.65    # 灯窗核心向白色的混合比例，默认 0.65
+--whiten-glow 0.0     # 光晕向白色的混合比例，默认 0.0（保留纯队伍色）
+```
+
+当前默认值的效果：灯窗中心偏白、保留一层队伍色
+（255,166,166 红 / 166,166,255 蓝），
+外围光晕仍是纯红/纯蓝；
+觉得太白/太亮就把 `--whiten-core` 调小、把 Blender 的 `--emission`
+调低；想更接近白热 LED 再调大。
+
+光晕烘进 PNG 后，任何渲染器（包括 FoundationPose 的渲染器）都能看到；
+更真实的“自发光 + Bloom”效果见 3.6 的 Blender 预览。
 
 ### 3.4 检查贴图是否生效
 
@@ -105,11 +141,71 @@ cd /home/cheng/learn_ws
 /home/cheng/miniconda3/envs/foundationpose_ros/bin/python \
   src/learn_camera_d435/tools/render_mesh.py \
   --mesh src/learn_camera_d435/models/energy_unit_textured.obj \
-  --out /tmp/mark_view
+  --out /tmp/mark_red_view
+/home/cheng/miniconda3/envs/foundationpose_ros/bin/python \
+  src/learn_camera_d435/tools/render_mesh.py \
+  --mesh src/learn_camera_d435/models/blue/energy_unit_textured.obj \
+  --out /tmp/mark_blue_view
 ```
 
 输出 `_top.png`（顶视）、`_cam.png`（标定相机视角）、`_iso.png`。
-顶视图应看到三个红色 L + 右上方块，位置与 CAD 开孔重合。
+顶视图应看到三个红色/蓝色 L + 右上方块，位置与 CAD 开孔重合。
+
+### 3.5 队伍颜色与检测启动
+
+`config/params.yaml` 里为两种颜色分别配置了模型：
+
+```yaml
+mesh_path_red:  .../models/energy_unit_textured.obj
+mesh_path_blue: .../models/blue/energy_unit_textured.obj
+```
+
+启动 ROS 视觉检测时会**先询问我方是红队还是蓝队**：
+
+```bash
+ros2 launch learn_camera_d435 foundationpose.launch.py
+# 我方是红队还是蓝队？(red/blue，也可输入红队/蓝队): 红队
+# [learn_camera_d435] 我方=red，检测目标颜色=red
+```
+
+默认检测**我方颜色**（红队用红方 MARK，蓝队用蓝方 MARK），
+并把 `target_color` 传给 `foundationpose` 节点，节点按颜色选择
+`mesh_path_red` / `mesh_path_blue`。
+
+非交互启动（Jetson 服务、脚本）必须显式指定，避免卡在输入：
+
+```bash
+ros2 launch learn_camera_d435 foundationpose.launch.py team:=red
+# 或
+RM_TEAM=blue ros2 launch learn_camera_d435 foundationpose.launch.py
+# 需要检测对面颜色时（例如红队找蓝方灯条）显式覆盖：
+ros2 launch learn_camera_d435 foundationpose.launch.py team:=red target_color:=blue
+```
+
+### 3.6 Blender 预览：自发光 + Bloom
+
+OBJ/MTL 本身不能表达“自发光强度”和 Bloom，用 `tools/blender_preview.py`
+在 Blender 里搭材质：贴图驱动 Emission，黑色机身不发光，EEVEE Bloom 出光晕。
+
+GUI 预览（自动切到相机视角的 Rendered 模式）：
+
+```bash
+blender -P tools/blender_preview.py -- \
+  --mesh models/blue/energy_unit_textured.obj
+```
+
+无界面渲染：
+
+```bash
+blender -b -P tools/blender_preview.py -- \
+  --mesh models/blue/energy_unit_textured.obj \
+  --out /tmp/mark_glow_blue.png \
+  --emission 1.65 --bloom 0.07
+```
+
+- `--emission`：自发光强度，默认 1.65；越大灯窗越亮、中心越接近白色；
+- `--bloom`：光晕强度，默认 0.07；
+- 相机按模型包围盒自动 3/4 俯视取景，机身补光很暗，突出灯条。
 
 ---
 
@@ -325,17 +421,22 @@ bs = 64                                  # make_crop_data_batch 里原为 512
 src/learn_camera_d435/
 ├── models/
 │   ├── energy_unit.obj              合并后的无贴图模型
-│   ├── energy_unit_textured.obj     带 MARK 贴图（配置指向它）
+│   ├── energy_unit_textured.obj     红队 MARK 贴图（配置指向它）
 │   ├── material.mtl
-│   └── part4_mark.png               2048²，黑底红色灯窗
+│   ├── part4_mark.png               2048²，亮红核 + 红色光晕
+│   └── blue/
+│       ├── energy_unit_textured.obj 蓝队 MARK 贴图（几何相同，颜色不同）
+│       ├── material.mtl
+│       └── part4_mark.png           2048²，亮蓝核 + 蓝色光晕
 ├── tools/
 │   ├── pick_box.py                  手动框选（设置 manual_rect + reacquire）
 │   ├── depth_check.py               统计投影区域内的深度有效率
 │   ├── render_mesh.py               用 FP 渲染器出图检查贴图
-│   ├── make_mark_from_cad.py        从 CAD 灯窗生成贴图（主用）
-│   ├── make_texture_from_mask.py    用现成蒙版生成贴图
+│   ├── blender_preview.py           Blender 自发光 + Bloom 预览/渲染
+│   ├── make_mark_from_cad.py        从 CAD 灯窗生成红/蓝贴图（主用）
+│   ├── make_texture_from_mask.py    用现成蒙版生成红/蓝贴图
 │   └── make_mark_texture.py         按图纸尺寸画图案（已被 CAD 方案取代）
-├── config/params.yaml               全部参数（含 mesh_path、vis_dir）
+├── config/params.yaml               全部参数（含 mesh_path_red/blue、vis_dir）
 └── docs/
     ├── ENERGY_UNIT_DETECTION.md     本文
     ├── DEPLOY_JETSON.md             Jetson 部署流程

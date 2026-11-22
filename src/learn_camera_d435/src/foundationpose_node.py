@@ -130,6 +130,23 @@ class FoundationPoseNode(Node):
     def _declare_params(self):
         p = self.declare_parameter
         self.mesh_path = str(p("mesh_path", "").value)
+        # 队伍/目标颜色：launch 启动时询问我方是红队还是蓝队，默认检测
+        # 我方颜色。target_color 为空时保持 mesh_path 的旧行为。
+        self.team = str(p("team", "").value).strip().lower()
+        self.target_color = str(p("target_color", "").value).strip().lower()
+        if self.target_color in ("red", "blue"):
+            key = ("mesh_path_red" if self.target_color == "red"
+                   else "mesh_path_blue")
+            chosen = str(p(key, "").value).strip()
+            if chosen:
+                self.mesh_path = chosen
+                self.get_logger().info(
+                    f"我方 {self.team or '未指定'}，目标颜色 "
+                    f"{self.target_color}，使用 mesh: {self.mesh_path}")
+            else:
+                self.get_logger().warn(
+                    f"target_color={self.target_color} 但 {key} 为空，"
+                    f"继续用 mesh_path: {self.mesh_path}")
         self.mesh_scale = float(p("mesh_scale", 1.0).value)
 
         self.mask_mode = str(p("mask_mode", "sam").value)

@@ -22,7 +22,13 @@ from trimesh.visual import TextureVisuals
 from trimesh.visual.material import SimpleMaterial
 
 
-def build_texture(mask, bounds, uv_span, size):
+COLORS = {
+    "red": (255, 0, 0),
+    "blue": (0, 0, 255),
+}
+
+
+def build_texture(mask, bounds, uv_span, size, color=(255, 0, 0)):
     """把 mm 坐标下的蒙版重采样到 uv 空间的方形贴图。"""
     x1, y1, x2, y2 = bounds
     mh, mw = mask.shape
@@ -36,7 +42,7 @@ def build_texture(mask, bounds, uv_span, size):
     my = np.clip(my, 0, mh - 1).astype(int)
     sel = mask[np.ix_(my, mx)] > 0
     img = np.zeros((size, size, 3), np.uint8)
-    img[sel] = (255, 0, 0)
+    img[sel] = color
     return Image.fromarray(img)
 
 
@@ -50,6 +56,8 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--uv-span", type=float, default=150.0)
     ap.add_argument("--size", type=int, default=2048)
+    ap.add_argument("--color", choices=sorted(COLORS), default="red",
+                    help="灯窗颜色（默认 red）")
     args = ap.parse_args()
 
     m = trimesh.load(args.mesh, process=False)
@@ -86,7 +94,8 @@ def main():
         vertices=np.vstack([vt, vr]),
         faces=np.vstack([ft, fr + len(vt)]).astype(np.int64),
         process=False)
-    tex = build_texture(mask, args.mask_bounds, args.uv_span, args.size)
+    tex = build_texture(mask, args.mask_bounds, args.uv_span, args.size,
+                        COLORS[args.color])
     mesh.visual = TextureVisuals(
         uv=np.vstack([uv_top, uv_rest]),
         material=SimpleMaterial(image=tex, name="part4_mark"))

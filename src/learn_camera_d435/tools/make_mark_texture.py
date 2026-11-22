@@ -47,7 +47,13 @@ def pattern_rects(face, margin, arm, width):
     return r
 
 
-def build_texture(rects, uv_span, size, rot):
+COLORS = {
+    "red": (255, 0, 0),
+    "blue": (0, 0, 255),
+}
+
+
+def build_texture(rects, uv_span, size, rot, color=(255, 0, 0)):
     """uv_span：整张 UV 图在物体坐标里覆盖的毫米数（图案只用中间一部分）。"""
     img = Image.new("RGB", (size, size), (0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -57,7 +63,7 @@ def build_texture(rects, uv_span, size, rot):
         # 物体坐标 +y 向上 -> 图像 y 向下
         px1, px2 = cx + x1 * ppm, cx + x2 * ppm
         py1, py2 = cy - y2 * ppm, cy - y1 * ppm
-        d.rectangle([px1, py1, px2, py2], fill=(255, 0, 0))
+        d.rectangle([px1, py1, px2, py2], fill=color)
     if rot:
         img = img.rotate(rot, resample=Image.NEAREST)
     return img
@@ -83,6 +89,8 @@ def main():
     ap.add_argument("--uv-span", type=float, default=150.0,
                     help="UV 图覆盖的物体尺寸 mm，必须大于底座最大尺寸，"
                          "保证所有顶点 UV 落在 [0,1] 内")
+    ap.add_argument("--color", choices=sorted(COLORS), default="red",
+                    help="灯条颜色（默认 red）")
     args = ap.parse_args()
 
     m = trimesh.load(args.mesh, process=False)
@@ -125,7 +133,7 @@ def main():
 
     tex = build_texture(pattern_rects(args.face, args.margin, args.arm,
                                       args.width), args.uv_span, args.size,
-                        args.rot)
+                        args.rot, COLORS[args.color])
     mat = SimpleMaterial(image=tex, name="part4_mark")
     mesh.visual = TextureVisuals(uv=uv, material=mat)
 

@@ -67,6 +67,23 @@ source install/setup.bash
 ros2 launch learn_camera_d435 foundationpose.launch.py
 ```
 
+启动时会先询问我方队伍：
+
+```text
+我方是红队还是蓝队？(red/blue，也可输入红队/蓝队):
+```
+
+默认检测**我方颜色**的 MARK（红队 → 红方灯条模型，蓝队 → 蓝方灯条模型），
+并自动选 `params.yaml` 里的 `mesh_path_red` / `mesh_path_blue`。
+非交互启动（Jetson 服务/脚本）直接指定，避免卡在输入：
+
+```bash
+ros2 launch learn_camera_d435 foundationpose.launch.py team:=red
+RM_TEAM=blue ros2 launch learn_camera_d435 foundationpose.launch.py
+# 需要检测对面颜色时（例如红队找蓝方灯条）：
+ros2 launch learn_camera_d435 foundationpose.launch.py team:=red target_color:=blue
+```
+
 启动后会弹出一个 OpenCV 窗口，默认显示
 `/foundationpose/debug_image`（YOLO 框 + mesh 轮廓 + 物体坐标轴 + 状态文字）。
 窗口里按 `q` 或 `ESC` 只关闭显示节点，摄像头/YOLO/FoundationPose 继续运行；
