@@ -72,16 +72,16 @@ def generate_launch_description():
             "show_pnp_debug", default_value="false",
             description="是否额外打开 PnP 调试图窗口"),
         DeclareLaunchArgument(
-            "depth_n_points_max", default_value="800",
+            "depth_n_points_max", default_value="1200",
             description="深度模态最多采样点数"),
         DeclareLaunchArgument(
             "depth_stride_length", default_value="0.002",
             description="深度采样点间距（米）"),
         DeclareLaunchArgument(
-            "depth_considered_distances", default_value="[0.03,0.015,0.008]",
+            "depth_considered_distances", default_value="[0.02,0.01,0.005]",
             description="各迭代的深度对应搜索距离（米）"),
         DeclareLaunchArgument(
-            "depth_standard_deviations", default_value="[0.02,0.01,0.006]",
+            "depth_standard_deviations", default_value="[0.015,0.008,0.004]",
             description="各迭代的深度残差标准差（米）"),
         DeclareLaunchArgument(
             "init_stable_frames", default_value="10",

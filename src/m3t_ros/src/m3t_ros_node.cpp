@@ -226,7 +226,11 @@ class M3TRosNode : public rclcpp::Node {
     divergence_frames_ = declare_parameter<int>("divergence_frames", 5);
     divergence_cooldown_s_ = GetDoubleParam("divergence_cooldown_s", 2.0);
     pnp_timeout_s_ = GetDoubleParam("pnp_timeout_s", 0.5);
-    depth_n_points_max_ = declare_parameter<int>("depth_n_points_max", 800);
+    tracker_n_corr_iterations_ =
+        declare_parameter<int>("tracker_n_corr_iterations", 6);
+    tracker_n_update_iterations_ =
+        declare_parameter<int>("tracker_n_update_iterations", 3);
+    depth_n_points_max_ = declare_parameter<int>("depth_n_points_max", 1200);
     depth_model_points_ = declare_parameter<int>("depth_model_points", 800);
     depth_stride_length_ = static_cast<float>(
         GetDoubleParam("depth_stride_length", 0.005));
@@ -441,7 +445,9 @@ class M3TRosNode : public rclcpp::Node {
 
 
   bool BuildTracker() {
-    tracker_ = std::make_shared<m3t::Tracker>("tracker");
+    // 优化迭代：默认 5/2，加深到 6/3 提高收敛精度（每帧成本约 +40%）
+    tracker_ = std::make_shared<m3t::Tracker>(
+        "tracker", tracker_n_corr_iterations_, tracker_n_update_iterations_);
     renderer_ = std::make_shared<m3t::RendererGeometry>("renderer geometry");
 
     color_cam_ = std::make_shared<RosColorCamera>("ros_color");
@@ -703,7 +709,9 @@ class M3TRosNode : public rclcpp::Node {
   std::mutex pnp_mutex_;
   std::thread monitor_thread_;
   std::atomic<bool> monitor_stop_{false};
-  int depth_n_points_max_ = 800;
+  int tracker_n_corr_iterations_ = 6;
+  int tracker_n_update_iterations_ = 3;
+  int depth_n_points_max_ = 1200;
   int depth_model_points_ = 800;
   float depth_stride_length_ = 0.005f;
   std::vector<float> depth_considered_distances_{0.05f, 0.02f, 0.01f};
