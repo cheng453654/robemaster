@@ -38,7 +38,7 @@ import fp_common as fp  # noqa: E402
 
 
 class DepthCheck(Node):
-    def __init__(self):
+    def __init__(self, pose_topic="/foundationpose/object_pose"):
         super().__init__("depth_check")
         self.bridge = CvBridge()
         self.color = self.depth = self.info = self.pose = None
@@ -49,7 +49,7 @@ class DepthCheck(Node):
                                  self._depth_cb, q)
         self.create_subscription(CameraInfo, "/camera/color/camera_info",
                                  self._info_cb, q)
-        self.create_subscription(PoseStamped, "/foundationpose/object_pose",
+        self.create_subscription(PoseStamped, pose_topic,
                                  self._pose_cb, q)
 
     def _color_cb(self, msg):
@@ -94,6 +94,8 @@ def main():
         HERE, "..", "config", "params.yaml"))
     ap.add_argument("--out", default="/tmp/depth_check.png")
     ap.add_argument("--timeout", type=float, default=20.0)
+    ap.add_argument("--pose-topic", default="/foundationpose/object_pose",
+                    help="位姿话题，M3T 用 /m3t/object_pose")
     args = ap.parse_args()
 
     cfg = yaml.safe_load(open(args.params))
@@ -106,7 +108,7 @@ def main():
              if isinstance(g, trimesh.Trimesh)])
 
     rclpy.init()
-    node = DepthCheck()
+    node = DepthCheck(args.pose_topic)
     import time
     t0 = time.time()
     while rclpy.ok() and time.time() - t0 < args.timeout:

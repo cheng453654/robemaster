@@ -33,6 +33,7 @@ install(PROGRAMS
   src/d435_camera_node.py
   src/yolo_detect_node.py
   src/foundationpose_node.py
+  src/pose_pnp_node.py
   src/image_view_node.py
   DESTINATION lib/${PROJECT_NAME}
 )
