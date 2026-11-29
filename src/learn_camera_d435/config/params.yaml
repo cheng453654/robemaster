@@ -181,6 +181,8 @@ pose_pnp:
     # 90°/270° 分支得分≈0，180° 分支只差 ~3%，阈值取 1.02
     branch_min_margin: 1.02
     branch_min_face_cos: 0.5
+    # 形状法 4 选 1 是否覆盖贴图投票；CAD 方窗布局未标定前保持 false
+    shape_override: false
     # 分支投票：窗口内攒够多数票才切换，避免单帧噪声导致 90° 翻转
     branch_vote_window: 9
     branch_vote_min: 5
@@ -195,3 +197,75 @@ pose_pnp:
     max_jump_deg: 15.0
     smooth_alpha: 0.2
     publish_debug_image: true
+
+# ---- 能量单元初始位姿：深度/ICP + 灯窗 4 分支 → M3T（mesh 系）----
+energy_init:
+  ros__parameters:
+    color_topic: /camera/color/image_raw
+    depth_topic: /camera/depth/image_raw
+    camera_info_topic: /camera/color/camera_info
+    m3t_pose_topic: /m3t/object_pose
+
+    mesh_path: /home/cheng/learn_ws/src/learn_camera_d435/models/energy_unit.obj
+    # 红队贴图；light_color=blue 时节点会自动改用同目录 blue/part4_mark.png
+    mark_texture_path: /home/cheng/learn_ws/src/learn_camera_d435/models/part4_mark.png
+    uv_span_mm: 150.0
+    mark_plane_z_m: 0.017
+    texture_yaw_offset_deg: 0.0
+
+    # 自动 ROI 默认开启；手动框只在 use_manual_rect=true 时生效
+    use_manual_rect: false
+    manual_rect: ""              # "x,y,w,h"
+
+    depth_min_m: 0.25
+    depth_max_m: 1.2
+    plane_distance_m: 0.008
+    cluster_eps_m: 0.015
+    cluster_min_points: 30
+    voxel_size_m: 0.004
+
+    icp_max_correspondence_m: 0.025
+    icp_max_iteration: 80
+    icp_fitness_min: 0.25
+    icp_multi_start: true
+    icp_samples: 15000
+    # ICP 较重，处理频率低于发布频率；发布仍保持 15Hz 同一姿态
+    process_hz: 3.0
+
+    light_color: "red"           # red | blue
+    light_excess_threshold: 40.0
+    light_white_threshold: 160.0
+    mask_dilate_px: 2
+    roi_expand: 1.6
+    branch_min_samples: 30
+
+    vote_window: 9
+    vote_min: 5
+    branch_min_margin: 1.02
+    face_min_cos: 0.5
+    # 综合得分权重
+    w_hit: 1.0
+    w_iou: 1.0
+    w_square: 2.0
+    w_chamfer: 0.5
+
+    yaw_refine_range_deg: 30.0
+    yaw_refine_step_deg: 2.0
+
+    init_publish_hz: 15.0
+    show_window: true
+    debug_rate: 15.0
+    save_startup_debug: true
+    startup_debug_path: /tmp/energy_init_startup.png
+    axis_length: 0.05
+    force_branch: -1             # 仅调试：0..3 强制分支，-1 关闭
+
+    # ---- YOLO ROI（OpenVINO IR；只取 exchange bbox，class_id=1）----
+    # v10.12 的 .bin 若仍是 Git LFS 指针，会自动回退 v11.02 并 WARN。
+    yolo_model_path: /home/cheng/my_program/ros2_ws/src/BIT_RM_eng_vision/RM26_engineer_exchange_model/yolo/v10.12/openvino_best/best.xml
+    yolo_fallback_model_path: /home/cheng/my_program/ros2_ws/src/BIT_RM_eng_vision/src/assets/models/openvino_best/best.xml
+    yolo_device: CPU
+    yolo_conf: 0.5
+    yolo_class_id: 1             # 0=pillar, 1=exchange
+    yolo_roi_expand: 1.1
+    yolo_max_area_ratio: 0.6     # 大于该面积比的框视为假框，换次高分/回退灯窗

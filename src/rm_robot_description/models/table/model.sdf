@@ -1,0 +1,104 @@
+<?xml version="1.0" ?>
+<!-- 台子：20 x 20 x 15 cm 静态方块 + 台面中心的定位插销。
+     link 原点在方块几何中心，所以由世界文件里的 <pose> 决定台面高度
+     （pose.z + 0.075 = 台面）。
+     插销从台面伸出，插进物体细口的空腔，固定物体的初始位姿
+     （防止 V 形爪闭合时把物体沿插入方向楔走）。
+     尺寸依据（从碰撞网格实测）：物体细口那端外径 3.5~4.0 cm，内腔是
+     21 边形柱面、内接半径 20.3 mm（名义 20.5），腔深约 100 mm（腔底在
+     local z = −0.030），口部 6 mm 倒角，底部另一端是实心的。
+     取 r = 19.5 mm、长 106 mm 的整根圆柱，长度刚好塞满空腔（销顶在世界
+     z = 0.256 m，正好顶到腔底），径向留 0.8 mm 单边间隙。
+     肩部摩擦取 0.05，销基本只做定心，不承担侧向力。
+     注意：臂的抬升必须是竖直直线（见 grasp_demo.py 的 send_cartesian_line），
+     物体沿销直上直下、不歪不摆，0.8 mm 的单边间隙才不会被咬死。 -->
+<sdf version="1.6">
+  <model name="table">
+    <static>true</static>
+    <link name="link">
+
+      <collision name="collision">
+        <geometry>
+          <box>
+            <size>0.20 0.20 0.15</size>
+          </box>
+        </geometry>
+        <surface>
+          <friction>
+            <ode>
+              <mu>1.0</mu>
+              <mu2>1.0</mu2>
+            </ode>
+          </friction>
+          <contact>
+            <ode>
+              <kp>1e6</kp>
+              <kd>100</kd>
+            </ode>
+          </contact>
+        </surface>
+      </collision>
+
+      <!-- 定位插销：台面中心的一整根圆柱，长度刚好塞满物体底部空腔。
+           尺寸依据（从碰撞网格实测）：内腔是 21 边形柱面、内接半径 20.3 mm
+           （名义 20.5），腔底在 local z = −0.031（世界 z = 0.256），口部在
+           local z = +0.075（世界 z = 0.150），腔深 106 mm。
+           取 r = 19.5 mm（单边间隙 0.8 mm）、长 106 mm，销顶正好顶到腔底，
+           空腔里不留空余。
+           注意 pose 是 link 局部坐标：link 原点在方块中心（世界 z=0.075），
+           所以局部中心 z = 0.128 → 世界中心 0.203，插销占世界 z=0.150~0.256。 -->
+      <collision name="pin_collision">
+        <pose>0 0 0.128 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0195</radius>
+            <length>0.106</length>
+          </cylinder>
+        </geometry>
+        <surface>
+          <friction>
+            <ode>
+              <mu>0.05</mu>
+              <mu2>0.05</mu2>
+            </ode>
+          </friction>
+          <contact>
+            <ode>
+              <kp>1e6</kp>
+              <kd>100</kd>
+            </ode>
+          </contact>
+        </surface>
+      </collision>
+
+      <visual name="visual">
+        <geometry>
+          <box>
+            <size>0.20 0.20 0.15</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.32 0.26 0.18 1</ambient>
+          <diffuse>0.52 0.42 0.28 1</diffuse>
+          <specular>0.1 0.1 0.1 1</specular>
+        </material>
+      </visual>
+
+      <visual name="pin_visual">
+        <pose>0 0 0.128 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0195</radius>
+            <length>0.106</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.55 0.55 0.58 1</ambient>
+          <diffuse>0.75 0.75 0.78 1</diffuse>
+          <specular>0.6 0.6 0.6 1</specular>
+        </material>
+      </visual>
+
+    </link>
+  </model>
+</sdf>

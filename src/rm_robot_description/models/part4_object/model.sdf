@@ -1,0 +1,98 @@
+<?xml version="1.0" ?>
+<!-- 插销工装：part4（源文件 part4_bbox_center.obj，来自
+     RCIA_Benmao_Vision/models/object/part4_bbox_center.obj）。
+     静态模型，世界文件里浮空固定在机械臂左侧，立柱作为插入用的插销。
+
+     网格原点 = 包围盒中心，单位米，外包尺寸 0.110 x 0.120 x 0.113。
+     从网格切片实测的几何：
+       - 底板：0.110 x 0.120、八角倒角，厚约 23 mm（local z -0.0565 ~ -0.0335）；
+       - 立柱：Ø36 mm 圆截面，两侧各铣一个平面、对边距 33 mm（平面法向 ±y），
+         从底板顶面伸到 local z = +0.0565，露出高度 90 mm；
+         立柱轴线在 local (x=0, y=+0.0035)；
+       - 顶面：2 mm 倒角，顶面刻有 r≈4/10/13 mm 的同心圆槽，不是通孔
+         （z=0 截面只有一个外轮廓），柱体是实心的，可当插销。
+     世界文件里立柱朝上（local +z = 世界 +z），目标从上往下套到立柱上。
+
+     惯量按实心长方体估算（静态模型不用，改成 dynamic 时直接可用）：
+     m=0.4, a=0.110, b=0.120, c=0.113,
+     ixx=m(b^2+c^2)/12, iyy=m(a^2+c^2)/12, izz=m(a^2+b^2)/12。 -->
+<sdf version="1.6">
+  <model name="part4_object">
+    <!-- 固定工装：不受重力，也不会被抓取或推动 -->
+    <static>true</static>
+    <link name="link">
+      <inertial>
+        <mass>0.4</mass>
+        <inertia>
+          <ixx>0.00090563</ixx>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyy>0.00082897</iyy>
+          <iyz>0</iyz>
+          <izz>0.00088333</izz>
+        </inertia>
+      </inertial>
+
+      <visual name="visual">
+        <geometry>
+          <mesh>
+            <uri>model://rm_robot_description/models/part4_object/meshes/part4_bbox_center.obj</uri>
+            <scale>1 1 1</scale>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.55 0.35 0.10 1</ambient>
+          <diffuse>0.85 0.55 0.15 1</diffuse>
+          <specular>0.1 0.1 0.1 1</specular>
+        </material>
+      </visual>
+
+      <!-- 磁铁片（仅视觉）：贴在立柱顶面，和目标的腔顶磁铁构成 10 N 吸力。
+           吸力本身由 rm_robot_bringup/scripts/magnet.py 通过 Gazebo 的
+           ApplyLinkWrench 持续外力系统施加，这里只画出实体。 -->
+      <visual name="magnet">
+        <pose>0 0.0035 0.0580 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.011</radius>
+            <length>0.003</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.10 0.10 0.11 1</ambient>
+          <diffuse>0.15 0.15 0.17 1</diffuse>
+          <specular>0.6 0.6 0.6 1</specular>
+        </material>
+      </visual>
+
+      <collision name="collision">
+        <geometry>
+          <!-- 直接用网格做碰撞体：底板和立柱是两级台阶，用 box/cylinder
+               近似会让末端或目标停在错误的高度。
+               必须用带法线的副本：gz-sim 6 的 DART 后端加载无法线的 OBJ
+               会在 OdeMesh::fillArrays 里段错误（和 Str3D 同一个坑）。 -->
+          <mesh>
+            <uri>model://rm_robot_description/models/part4_object/meshes/part4_collision.obj</uri>
+            <scale>1 1 1</scale>
+          </mesh>
+        </geometry>
+        <surface>
+          <!-- 摩擦取 30，与手指表面一致：插入时目标贴着立柱滑动，
+               mu 太低会一边下压一边打滑。 -->
+          <friction>
+            <ode>
+              <mu>30.0</mu>
+              <mu2>30.0</mu2>
+            </ode>
+          </friction>
+          <contact>
+            <ode>
+              <kp>1e6</kp>
+              <kd>100</kd>
+            </ode>
+          </contact>
+        </surface>
+      </collision>
+    </link>
+  </model>
+</sdf>

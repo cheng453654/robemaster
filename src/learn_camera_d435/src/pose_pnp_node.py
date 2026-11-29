@@ -39,10 +39,9 @@ OV_PKG_PATHS = [
 # pillar 四个角点的 3D 坐标（物体/世界坐标系，单位 mm）。
 # 来源：BIT_RM_eng_vision/src/pnp_solver_pkg/config/world_points.yaml
 #   TL -> blt, TR -> brt, BL -> blb, BR -> brb
-# 4 个角点按 CAD 灯窗外角重新标定（原数据集为对称正方形 ±39.35，
-# 实测 x=±39.7 吻合，y 为上方 +44.0 / 下方 -35.0，整体偏移约 4.4mm）。
-# 语义映射按 mesh 角 -> 数据集标签的循环顺序：
-#   mesh(+x,-y)->TL, (-x,-y)->TR, (+x,+y)->BL, (-x,+y)->BR
+# 4 个角点按 CAD 灯窗外角标定（数据集原值为对称正方形 ±39.35，
+# 实测 x=±39.7 吻合，y 上方 +44.0 / 下方 -35.0，整体偏移约 4.4mm）。
+# 标签映射按 mesh 角 -> 数据集标签的循环顺序。
 PILLAR_WORLD_POINTS_MM = {
     "TL": (99.9, 39.7, 35.0),
     "TR": (99.9, -39.7, 35.2),
@@ -153,12 +152,27 @@ class PosePnpNode(Node):
         self.branch_vote_min = int(self.declare_parameter(
             "branch_vote_min", 5).value)
         self.branch_votes = deque(maxlen=max(1, self.branch_vote_window))
+        # 形状法（方窗 4 选 1）的稳定窗口：连续 3 帧同一分支才生效
+        self._shape_hist = deque(maxlen=5)
+        # 形状法 4 选 1 是否覆盖贴图投票。CAD 方窗布局与实物不一致，
+        # 标定前默认关闭（贴图 L 图案的投票更可靠）
+        self.shape_override = bool(self.declare_parameter(
+            "shape_override", True).value)
+        # 强制分支（0..3，-1=关闭）：用于一次性标定"哪个分支才是对的"
+        self.force_branch = int(self.declare_parameter(
+            "force_branch", -1).value)
         self._last_vote_time = 0.0
         self.branch_min_face_cos = float(self.declare_parameter(
             "branch_min_face_cos", 0.5).value)
         self.branch_min_samples = int(self.declare_parameter(
             "branch_min_samples", 30).value)
         self.mark_samples_fine = None
+        self.mark_weights = None
+        self.square_samples_world = None
+        self.square_center_world = None
+        self.square_centers_world = None
+        self.template_world_quad = None
+        self.template_img = None
         self.mark_samples_world = self._build_mark_samples()
 
         image_topic = str(self.declare_parameter(
@@ -203,6 +217,9 @@ class PosePnpNode(Node):
             PoseStamped, self.pose_topic, qos_profile_sensor_data)
         self.debug_pub = self.create_publisher(
             Image, debug_topic, qos_profile_sensor_data)
+        from std_msgs.msg import Int32MultiArray
+        self.bbox_pub = self.create_publisher(
+            Int32MultiArray, "/pnp/bbox", qos_profile_sensor_data)
         self.tf_broadcaster = TransformBroadcaster(self) if self.publish_tf else None
 
         self.create_timer(1.0 / max(self.process_rate, 1.0), self._process)
@@ -342,7 +359,21 @@ class PosePnpNode(Node):
 
         # ---- 4 重对称分支校正（灯窗亮点对齐度）----
         R, _ = cv2.Rodrigues(rvec)
-        R, branch = self._fix_branch(R, tvec, color)
+        x0 = int(max(img_pts[:, 0].min(), 0))
+        y0 = int(max(img_pts[:, 1].min(), 0))
+        x1 = int(min(img_pts[:, 0].max(), color.shape[1] - 1))
+        y1 = int(min(img_pts[:, 1].max(), color.shape[0] - 1))
+        mx = int(0.3 * (x1 - x0))
+        my = int(0.3 * (y1 - y0))
+        roi = (max(x0 - mx, 0), max(y0 - my, 0),
+               min(x1 + mx, color.shape[1] - 1),
+               min(y1 + my, color.shape[0] - 1))
+        self.bbox_pub.publish(
+            __import__("std_msgs.msg", fromlist=["Int32MultiArray"])
+            .Int32MultiArray(data=[x0, y0, x1, y1]))
+        R, branch = self._fix_branch(R, tvec, color, roi)
+
+
         # ---- 时序滤波：跳变门限 + 指数平滑 ----
         Rf, tf, held = self._filter_pose(R, tvec)
         rvec_f, _ = cv2.Rodrigues(Rf)
@@ -376,6 +407,13 @@ class PosePnpNode(Node):
         xs, ys = xs[::step], ys[::step]
         u = (xs + 0.5) / size
         v = 1.0 - (ys + 0.5) / size
+        # 区分度权重：点绕面中心转 180° 后若仍亮，则该点无法区分 180° 分支
+        mask = img > 60
+        ur = np.clip(1.0 - u, 0, 1)
+        vr = np.clip(1.0 - v, 0, 1)
+        col = np.clip((ur * size).astype(int), 0, size - 1)
+        row = np.clip(((1.0 - vr) * size).astype(int), 0, size - 1)
+        weights = (~mask[row, col]).astype(np.float32)
         x_mm = (u - 0.5) * self.texture_span_mm
         y_mm = (v - 0.5) * self.texture_span_mm
         th = np.radians(self.texture_yaw_offset_deg)
@@ -390,13 +428,66 @@ class PosePnpNode(Node):
         # 连续偏航细搜用的子集（每帧要投影几十个角度，点数减半）
         self.mark_samples_fine = (p_world[::2] if len(p_world) > 200
                                   else p_world)
+        self.mark_weights = weights
+        # 三小方窗（区分 180° 的角）单独采样：面积远小于 L 的连通域
+        n_lab, lab, stats, _ = cv2.connectedComponentsWithStats(
+            mask.astype(np.uint8), 8)
+        small_ids = [i for i in range(1, n_lab)
+                     if stats[i, cv2.CC_STAT_AREA] < 40000]
+        if small_ids:
+            sq_mask = np.isin(lab, small_ids)
+            ys2, xs2 = np.nonzero(sq_mask)
+            step2 = max(1, len(xs2) // 150)
+            xs2, ys2 = xs2[::step2], ys2[::step2]
+            u2 = (xs2 + 0.5) / size
+            v2 = 1.0 - (ys2 + 0.5) / size
+            x2 = (u2 - 0.5) * self.texture_span_mm
+            y2 = (v2 - 0.5) * self.texture_span_mm
+            p2 = np.stack([c * x2 - s * y2, s * x2 + c * y2,
+                           np.zeros_like(x2)], 1) * 0.001
+            self.square_samples_world = (
+                R_OBJ_FROM_WORLD @ p2.T).T + JUNCTION_IN_WORLD_M
+            self.square_center_world = self.square_samples_world.mean(axis=0)
+            # 每个方窗的独立中心（判"三点排布"用）
+            cen_list = []
+            for i in small_ids:
+                ys_i, xs_i = np.nonzero(lab == i)
+                if len(xs_i) < 5:
+                    continue
+                ui = (xs_i.mean() + 0.5) / size
+                vi = 1.0 - (ys_i.mean() + 0.5) / size
+                xi = (ui - 0.5) * self.texture_span_mm
+                yi = (vi - 0.5) * self.texture_span_mm
+                pi = np.array([c * xi - s * yi, s * xi + c * yi, 0.0]) * 0.001
+                cen_list.append(R_OBJ_FROM_WORLD @ pi + JUNCTION_IN_WORLD_M)
+            self.square_centers_world = (np.array(cen_list)
+                                         if cen_list else None)
+            # 小模板 NCC：以三小方窗中心为中心，取 44x44mm 的贴图区域
+            cx_mm, cy_mm = float(x2.mean()), float(y2.mean())
+            half = 22.0
+            corners_mm = np.array([[cx_mm - half, cy_mm - half],
+                                   [cx_mm + half, cy_mm - half],
+                                   [cx_mm + half, cy_mm + half],
+                                   [cx_mm - half, cy_mm + half]])
+            pc_obj = np.stack([corners_mm[:, 0], corners_mm[:, 1],
+                               np.zeros(4)], 1) * 0.001
+            self.template_world_quad = (
+                R_OBJ_FROM_WORLD @ pc_obj.T).T + JUNCTION_IN_WORLD_M
+            cols = (corners_mm[:, 0] / self.texture_span_mm + 0.5) * size - 0.5
+            rows = (0.5 - corners_mm[:, 1] / self.texture_span_mm) * size - 0.5
+            Ht = cv2.getPerspectiveTransform(
+                np.stack([cols, rows], 1).astype(np.float32),
+                np.array([[0, 0], [47, 0], [47, 47], [0, 47]], np.float32))
+            self.template_img = cv2.warpPerspective(img, Ht, (48, 48))
+        else:
+            self.square_samples_world = None
         self.get_logger().info(
             f"灯窗采样点: {len(p_world)} 个（细搜用 "
             f"{len(self.mark_samples_fine)} 个），"
             f"贴图朝向偏置={self.texture_yaw_offset_deg:.1f}°")
         return p_world
 
-    def _fix_branch(self, R, t, color):
+    def _fix_branch(self, R, t, color, roi=None):
         """用灯窗亮点对齐度在 4 个 90° 等价位姿里选正确分支。"""
         if self.mark_samples_world is None:
             return R, 0
@@ -410,12 +501,27 @@ class PosePnpNode(Node):
         # 用"白度"而不是灰度：灯条核心接近白色，本体是队伍色（蓝/红）。
         # 灰度里蓝色本体会被算得和灯条一样亮（B 权重低但 G 高），
         # 白度（三通道取最小）能把灯条单独分出来。
-        gray = (np.min(color[:, :, :3], axis=2)
+        # 黑白（灰度）通道：灯窗在灰度上就是亮块，与队伍颜色无关
+        gray = (cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
                 if color.ndim == 3 else color)
         h, w = gray.shape[:2]
         scores = None
+        sq_scores = None
         if cos_face >= self.branch_min_face_cos:
             scores = []
+            sq_scores = []
+            # 亮区连通域：L 是一个大块，方窗角是三个小块
+            bright = (gray > 100).astype(np.uint8)
+            ncc, lab_cc, st_cc, cen_cc = cv2.connectedComponentsWithStats(
+                bright, 8)
+            areas = [st_cc[i, cv2.CC_STAT_AREA] for i in range(1, ncc)]
+            small_cc = []
+            if areas:
+                amax = max(areas)
+                for i in range(1, ncc):
+                    a = st_cc[i, cv2.CC_STAT_AREA]
+                    if 4 <= a <= 0.35 * amax:
+                        small_cc.append(cen_cc[i])
             for k in range(4):
                 ang = k * np.pi / 2.0
                 Rx = np.array([[1, 0, 0],
@@ -439,6 +545,65 @@ class PosePnpNode(Node):
                     for dx in (-1, 0, 1):
                         acc = np.maximum(acc, gray[ys + dy, xs + dx])
                 scores.append(float(acc.mean()))
+                if (self.square_samples_world is not None
+                        and self.square_center_world is not None):
+                    rv_c, _ = cv2.Rodrigues(R @ Rx)
+                    pc, _ = cv2.projectPoints(
+                        self.square_centers_world, rv_c,
+                        np.asarray(t, dtype=np.float64).reshape(3),
+                        self.K, self.D)
+                    # 小模板 NCC：把图像按候选位姿透视变换回模板坐标，
+                    # 和贴图模板做归一化互相关
+                    if (self.template_img is not None
+                            and self.template_world_quad is not None):
+                        pq, _ = cv2.projectPoints(
+                            self.template_world_quad, rv_c,
+                            np.asarray(t, dtype=np.float64).reshape(3),
+                            self.K, self.D)
+                        pq = pq.reshape(-1, 2).astype(np.float32)
+                        if (pq[:, 0].min() < 0 or pq[:, 1].min() < 0
+                                or pq[:, 0].max() > w - 1
+                                or pq[:, 1].max() > h - 1):
+                            sq_scores.append(-1.0)
+                        else:
+                            Hm = cv2.getPerspectiveTransform(
+                                pq, np.array([[0, 0], [47, 0], [47, 47],
+                                              [0, 47]], np.float32))
+                            patch = cv2.warpPerspective(gray, Hm, (48, 48))
+                            pv = patch.astype(np.float32)
+                            # 两项匹配滤波：模板亮处图像应亮、模板暗处应暗。
+                            # NCC 会被"大片暗区"稀释，L 的整块结构反而占便宜。
+                            mb = (self.template_img > 60)
+                            md = ~mb
+                            if mb.sum() < 10 or md.sum() < 10:
+                                sq_scores.append(-1.0)
+                            else:
+                                sq_scores.append(
+                                    float(pv[mb].mean() - pv[md].mean()))
+                    else:
+                        sq_scores.append(-1.0)
+                elif self.square_samples_world is not None:
+                    rvec_s, _ = cv2.Rodrigues(R @ Rx)
+                    pts_s, _ = cv2.projectPoints(
+                        self.square_samples_world, rvec_s,
+                        np.asarray(t, dtype=np.float64).reshape(3),
+                        self.K, self.D)
+                    uvs = pts_s.reshape(-1, 2)
+                    oks = ((uvs[:, 0] >= 1) & (uvs[:, 0] < w - 1) &
+                           (uvs[:, 1] >= 1) & (uvs[:, 1] < h - 1))
+                    if oks.sum() >= 10:
+                        xss = uvs[oks, 0].astype(np.int32)
+                        yss = uvs[oks, 1].astype(np.int32)
+                        accs = np.zeros(len(xss), np.float32)
+                        for dy in (-1, 0, 1):
+                            for dx in (-1, 0, 1):
+                                accs = np.maximum(
+                                    accs, gray[yss + dy, xss + dx])
+                        sq_scores.append(float(accs.mean()))
+                    else:
+                        sq_scores.append(-1.0)
+                else:
+                    sq_scores.append(-1.0)
 
         def cand(k):
             a = k * np.pi / 2.0
@@ -456,9 +621,18 @@ class PosePnpNode(Node):
         if self.branch_votes and now - self._last_vote_time > 2.0:
             self.branch_votes.clear()
         if scores is not None:
-            frame_best = int(np.argmax(scores))
-            second = float(np.sort(scores)[-2])
-            margin = scores[frame_best] / max(second, 1e-3)
+            base = int(np.argmax(scores))
+            comp = (base + 2) % 4
+            if (sq_scores is not None and sq_scores[base] >= 0
+                    and sq_scores[comp] >= 0):
+                frame_best = comp if sq_scores[comp] > sq_scores[base] else base
+                hi = max(sq_scores[base], sq_scores[comp])
+                lo = min(sq_scores[base], sq_scores[comp])
+                margin = 1.0 + max(0.0, hi - lo)
+            else:
+                frame_best = base
+                second = float(np.sort(scores)[-2])
+                margin = scores[base] / max(second, 1e-3)
             if scores[frame_best] > 0 and margin >= self.branch_min_margin:
                 self.branch_votes.append(frame_best)
                 self._last_vote_time = now
@@ -505,6 +679,120 @@ class PosePnpNode(Node):
                     f"票数={votes_str} -> 选 {chosen}"
                     f"{'（可信）' if confident else '（票数不足，沿用上一帧）'} "
                     f"偏航细搜 δ={delta_deg:+.2f}°")
+
+        # ---- 形状法：找三个小方窗，用三点排布直接定分支 ----
+        try:
+            # 只在 YOLO 关键点包围盒（外扩 30%）内做形状检测
+            if roi is not None:
+                ox, oy = roi[0], roi[1]
+                g_s = gray[roi[1]:roi[3], roi[0]:roi[2]]
+            else:
+                ox, oy, g_s = 0, 0, gray
+            thr_s, _ = cv2.threshold(g_s, 0, 255,
+                                     cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+            m_s = (g_s > max(thr_s, 1)).astype(np.uint8)
+            m_s = cv2.morphologyEx(m_s, cv2.MORPH_OPEN,
+                                   np.ones((2, 2), np.uint8))
+            cnts_s, _ = cv2.findContours(m_s, cv2.RETR_EXTERNAL,
+                                         cv2.CHAIN_APPROX_SIMPLE)
+            areas_s = [cv2.contourArea(c_) for c_ in cnts_s]
+            amax_s = max(areas_s) if areas_s else 0.0
+            cen_sq = []
+            for c_ in cnts_s:
+                a_ = cv2.contourArea(c_)
+                # 相对大小：方窗面积远小于 L（斜视角下 L 可能被压成近似方块）
+                if (a_ < 6 or a_ > 800
+                        or (amax_s > 0 and a_ > 0.35 * amax_s)):
+                    continue
+                bb_ = cv2.boundingRect(c_)
+                ext_ = a_ / float(bb_[2] * bb_[3] + 1e-6)
+                asp_ = bb_[2] / float(max(bb_[3], 1))
+                sol_ = a_ / (cv2.contourArea(cv2.convexHull(c_)) + 1e-6)
+                hull_i = cv2.convexHull(c_, returnPoints=False)
+                try:
+                    dft = cv2.convexityDefects(c_, hull_i)
+                except cv2.error:
+                    dft = None
+                max_def = 0.0 if dft is None else \
+                    float(dft[:, 0, 3].max()) / 256.0
+                if (ext_ > 0.55 and 0.45 < asp_ < 2.2 and sol_ > 0.75
+                        and max_def < 0.25 * np.sqrt(a_ + 1e-6)):
+                    M_ = cv2.moments(c_)
+                    if M_["m00"] > 1e-6:
+                        cen_sq.append((M_["m10"] / M_["m00"] + ox,
+                                       M_["m01"] / M_["m00"] + oy))
+            # 候选多于 3 个时，用"三角形边长比"（与位姿无关）挑出
+            # 与模型三小方窗最相似的一组，排除误检
+            if (len(cen_sq) > 3
+                    and self.square_centers_world is not None):
+                mp = self.square_centers_world
+                md = np.array([
+                    np.linalg.norm(mp[0] - mp[1]),
+                    np.linalg.norm(mp[0] - mp[2]),
+                    np.linalg.norm(mp[1] - mp[2])])
+                md = np.sort(md / md.max())
+                best_t, best_e = None, 1e9
+                for ii in range(len(cen_sq)):
+                    for jj in range(ii + 1, len(cen_sq)):
+                        for kk in range(jj + 1, len(cen_sq)):
+                            t3 = [cen_sq[ii], cen_sq[jj], cen_sq[kk]]
+                            dd = np.array([
+                                np.hypot(t3[0][0] - t3[1][0],
+                                         t3[0][1] - t3[1][1]),
+                                np.hypot(t3[0][0] - t3[2][0],
+                                         t3[0][1] - t3[2][1]),
+                                np.hypot(t3[1][0] - t3[2][0],
+                                         t3[1][1] - t3[2][1])])
+                            dd = np.sort(dd / max(dd.max(), 1e-6))
+                            e = float(np.abs(dd - md).sum())
+                            if e < best_e:
+                                best_e, best_t = e, t3
+                if best_t is not None and best_e < 0.12:
+                    cen_sq = list(best_t)
+                elif best_t is not None:
+                    cen_sq = []   # 三角形不匹配模型，放弃形状法
+                self._sq_tri_err = best_e
+            # 规则：方窗角 = 模型 +X/+Y 象限。
+            # 物体系里取名义点 (+30mm, +30mm, 0)，4 个候选分别投影，
+            # 取与实测方窗质心最近的一支（一次最近邻，无歧义）。
+            if len(cen_sq) == 3:
+                c_img = np.mean(np.array(cen_sq, dtype=np.float64), axis=0)
+                p_nom = (R_OBJ_FROM_WORLD @ np.array([0.03, 0.03, 0.0])
+                         + JUNCTION_IN_WORLD_M)
+                tv_ = np.asarray(t, dtype=np.float64).reshape(3)
+                best_k, best_d = -1, 1e9
+                for k_ in range(4):
+                    a_ = np.radians(k_ * 90.0)
+                    Rx_ = np.array([[1, 0, 0],
+                                    [0, np.cos(a_), -np.sin(a_)],
+                                    [0, np.sin(a_), np.cos(a_)]])
+                    rv_, _ = cv2.Rodrigues(R @ Rx_)
+                    pj_, _ = cv2.projectPoints(p_nom.reshape(1, 3), rv_,
+                                               tv_, self.K, self.D)
+                    pj_ = pj_.reshape(2)
+                    d_ = float(np.hypot(pj_[0] - c_img[0],
+                                        pj_[1] - c_img[1]))
+                    if d_ < best_d:
+                        best_d, best_k = d_, k_
+                if best_k >= 0:
+                    self._shape_hist.append(best_k)
+                    if (len(self._shape_hist) >= 3
+                            and len(set(self._shape_hist)) == 1):
+                        if chosen != best_k:
+                            self.get_logger().info(
+                                f"形状法覆盖分支: {chosen} -> {best_k} "
+                                f"(名义点距 {best_d:.1f}px)")
+                        chosen = best_k
+                else:
+                    self._shape_hist.clear()
+
+        except Exception:  # noqa: BLE001
+            pass
+
+        self._sq_detected = (list(cen_sq) if len(cen_sq) == 3 else None)
+
+        if 0 <= self.force_branch <= 3:
+            chosen = self.force_branch
 
         base = chosen * 90.0 + delta_deg
         a = np.radians(base)

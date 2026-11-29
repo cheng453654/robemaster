@@ -72,7 +72,7 @@ def generate_launch_description():
             "show_pnp_debug", default_value="false",
             description="是否额外打开 PnP 调试图窗口"),
         DeclareLaunchArgument(
-            "depth_n_points_max", default_value="1200",
+            "depth_n_points_max", default_value="2000",
             description="深度模态最多采样点数"),
         DeclareLaunchArgument(
             "depth_stride_length", default_value="0.002",
@@ -114,12 +114,18 @@ def generate_launch_description():
             "divergence_cooldown_s", default_value="2.0",
             description="两次重初始化的最小间隔（秒）"),
 
+        DeclareLaunchArgument(
+            "force_branch", default_value="-1",
+            description="强制 4 选 1 的分支 0..3（-1 关闭）；1 为本机标定值"),
         # 1. 相机
         Node(
             package="learn_camera_d435",
             executable="d435_camera_node.py",
             name="d435_camera",
-            parameters=[params_file],
+            parameters=[params_file,
+                        {"force_branch": ParameterValue(
+                            LaunchConfiguration("force_branch"),
+                            value_type=int)}],
             output="screen",
             on_exit=Shutdown(),
         ),
@@ -133,8 +139,9 @@ def generate_launch_description():
             executable="pose_pnp_node.py",
             name="pose_pnp",
             parameters=[params_file,
-                        {"texture_yaw_offset_deg": ParameterValue(
-                            yaw, value_type=float)}],
+                        {"force_branch": ParameterValue(
+                            LaunchConfiguration("force_branch"),
+                            value_type=int)}],
             output="screen",
             on_exit=Shutdown(),
         ),

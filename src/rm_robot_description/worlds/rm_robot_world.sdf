@@ -1,0 +1,99 @@
+<?xml version="1.0" ?>
+<!-- Gazebo Sim (Fortress / gz-sim 6) 世界：地面 + 光照 + 物理 -->
+<sdf version="1.6">
+  <world name="rm_robot_world">
+
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <plugin filename="ignition-gazebo-physics-system"
+            name="gz::sim::systems::Physics"/>
+    <plugin filename="ignition-gazebo-user-commands-system"
+            name="gz::sim::systems::UserCommands"/>
+    <plugin filename="ignition-gazebo-scene-broadcaster-system"
+            name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="ignition-gazebo-contact-system"
+            name="gz::sim::systems::Contact"/>
+    <!-- 持续外力系统：磁铁吸力节点（rm_robot_bringup/scripts/magnet.py）
+         通过 /world/rm_robot_world/wrench/persistent 给目标施加 10 N
+         持续吸力，/wrench/clear 清除。没有这个插件，消息没人接收。 -->
+    <plugin filename="ignition-gazebo-apply-link-wrench-system"
+            name="gz::sim::systems::ApplyLinkWrench"/>
+
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.8 0.8 0.8 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>100 100</size>
+            </plane>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>100 100</size>
+            </plane>
+          </geometry>
+          <material>
+            <ambient>0.8 0.8 0.8 1</ambient>
+            <diffuse>0.8 0.8 0.8 1</diffuse>
+            <specular>0.8 0.8 0.8 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 台子：放在机械臂右侧 0.30 m，台面高 0.15 m。
+         机械臂在零位时 link2 向前平伸到 x≈0.38、z≈0.25~0.35，
+         台子和物体若放在正前方会和静止的臂相交，所以偏到右侧。 -->
+    <include>
+      <uri>model://rm_robot_description/models/table</uri>
+      <name>table</name>
+      <pose>0 -0.30 0.075 0 0 0</pose>
+    </include>
+
+    <!-- 可抓取物体：放在台面中心，z = 台面 + 半高。
+         绕 x 轴翻 180°（roll = π）：细口（真正的插孔，内腔 r=20.5 mm、
+         深 8.4 cm）朝下套在台面的定位销上，宽裙边的一端朝上。 -->
+    <include>
+      <uri>model://rm_robot_description/models/str3d_object</uri>
+      <name>str3d_object</name>
+      <pose>0 -0.30 0.225 3.14159265358979 0 0</pose>
+    </include>
+
+    <!-- 插销工装：part4 浮空固定在机械臂左侧 y = +0.30，模型是 static，
+         不受重力、也推不动（model.sdf 里已设 <static>true</static>）。
+         模型原点 = 包围盒中心，立柱朝上：
+           柱顶（local z = +0.0565）→ 世界 z = 0.4565 m
+           底板底面（local z = -0.0565）→ 世界 z = 0.3435 m
+         立柱 Ø36、对边 33 mm（双平面朝 ±y）、露出 90 mm，目标从上方套下去。
+         如果改成水平插入（销朝 -y 指向机械臂），把 roll 改成 1.5707963，
+         这时柱顶会落到 y = 0.30 - 0.0565 = 0.2435，底板退到 y ≈ 0.33~0.36。 -->
+    <include>
+      <uri>model://rm_robot_description/models/part4_object</uri>
+      <name>part4_object</name>
+      <pose>0 0.30 0.40 0 0 0</pose>
+    </include>
+
+  </world>
+</sdf>

@@ -1,0 +1,92 @@
+<?xml version="1.0" ?>
+<!-- 可抓取物体：Str3D 能量单元
+     网格原点 = 包围盒中心，单位米，外包尺寸 0.095 x 0.0949 x 0.15。
+     形状：细口朝上的杯状体——口部（local +z）内腔是 21 边形柱面、
+     内接半径约 20.3 mm（名义 20.5）、深约 10 cm（腔底在 local z=−0.030），
+     口部 6 mm 倒角；中段收腰，外半径约 3.0~3.25 cm；底部（local -z）
+     喇叭形裙边外径 9.5 cm，是实心的。世界文件里物体绕 x 翻 180° 放置，
+     细口朝下套在台面定位销上。
+     碰撞体直接用网格（带法线的副本），见 collision 注释。
+     惯量按实心圆柱：m=0.4（实测物体约 400 g）, r=4.75 cm, h=15 cm,
+     ixx=iyy=m(3r^2+h^2)/12, izz=m r^2/2。 -->
+<sdf version="1.6">
+  <model name="str3d_object">
+    <static>false</static>
+    <link name="link">
+      <inertial>
+        <mass>0.4</mass>
+        <inertia>
+          <ixx>0.00097564</ixx>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyy>0.00097564</iyy>
+          <iyz>0</iyz>
+          <izz>0.00045128</izz>
+        </inertia>
+      </inertial>
+
+      <visual name="visual">
+        <geometry>
+          <mesh>
+            <uri>model://rm_robot_description/models/str3d_object/meshes/Str3D_bbox_center.obj</uri>
+            <scale>1 1 1</scale>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.15 0.30 0.55 1</ambient>
+          <diffuse>0.20 0.42 0.75 1</diffuse>
+          <specular>0.1 0.1 0.1 1</specular>
+        </material>
+      </visual>
+
+      <!-- 磁铁片（仅视觉）：贴在内腔顶部（腔底 local z=-0.030），朝口部
+           （local +z）露出 3 mm。套到位后与part4 立柱顶面的磁铁相距约
+           16 mm，10 N 吸力由 magnet.py 施加，这里只画出实体。 -->
+      <visual name="magnet">
+        <pose>0 0 -0.0285 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.011</radius>
+            <length>0.003</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.10 0.10 0.11 1</ambient>
+          <diffuse>0.15 0.15 0.17 1</diffuse>
+          <specular>0.6 0.6 0.6 1</specular>
+        </material>
+      </visual>
+
+      <collision name="collision">
+        <geometry>
+          <!-- 直接用网格做碰撞体。这个物体不是圆柱：中段收腰（抓取高度处
+               外轮廓半径约 3.0~3.25 cm），最宽处在下半部（4.75 cm 法兰）。
+               用内切/外接圆柱都会让手指停在离真实表面很远的地方。
+               注意用带法线的副本：gz-sim 6 的 DART 后端加载无法线的 OBJ
+               会在 OdeMesh::fillArrays 里段错误。 -->
+          <mesh>
+            <uri>model://rm_robot_description/models/str3d_object/meshes/Str3D_collision.obj</uri>
+            <scale>1 1 1</scale>
+          </mesh>
+        </geometry>
+        <surface>
+          <!-- 摩擦取 30（与手指表面一致）：夹爪位置接口的夹紧力只有几牛，
+               mu=10 时抬升中物体仍会在爪里下滑约 7 mm，宽肩卡到手指顶面。
+               mu 取 30 让接触在摩擦锥内基本不打滑。 -->
+          <friction>
+            <ode>
+              <mu>30.0</mu>
+              <mu2>30.0</mu2>
+            </ode>
+          </friction>
+          <contact>
+            <ode>
+              <kp>1e6</kp>
+              <kd>100</kd>
+            </ode>
+          </contact>
+        </surface>
+      </collision>
+    </link>
+  </model>
+</sdf>
