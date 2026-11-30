@@ -23,7 +23,7 @@ from __future__ import annotations
 import logging
 import time
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 import cv2
 import numpy as np
@@ -73,23 +73,29 @@ def scale_bbox_back(bbox, scale: float, pad, width: int, height: int):
     return (float(b[0]), float(b[1]), float(b[2]), float(b[3]))
 
 
-def parse_output(output: np.ndarray, scale: float, pad,
-                 width: int, height: int, conf: float,
-                 class_id: int = 1, max_area_ratio: float = 0.6) -> dict:
-    """解析 [1,300,6] / [1,300,42] 输出，返回最高分的目标 class_id 检测。"""
+def parse_output_all(output: np.ndarray, scale: float, pad,
+                     width: int, height: int, conf: float,
+                     class_id: Optional[int] = None,
+                     max_area_ratio: float = 0.6):
+    """解析 [1,300,6] / [1,300,42] 输出，返回 (检测列表, 错误信息)。
+
+    class_id 为 None 或负数时不按类别过滤；每项字段同 infer() 的返回值。
+    只读前 6 列，所以纯 bbox 检测模型（6 列）和 YOLO-Pose 模型（42 列）
+    都能用。
+    """
     arr = np.asarray(output)
     if arr.ndim == 3:
         arr = arr[0]
     if arr.ndim != 2 or arr.shape[1] < 6:
-        return {"ok": False, "bbox": None, "score": 0.0,
-                "class_id": -1, "error": f"不支持的输出形状 {arr.shape}"}
-    best = None
+        return [], f"不支持的输出形状 {arr.shape}"
+    want = None if class_id is None else int(class_id)
+    dets = []
     for row in arr:
         score = float(row[4])
         if score < conf:
             continue
         cid = int(round(float(row[5])))
-        if cid != int(class_id):
+        if want is not None and want >= 0 and cid != want:
             continue
         bbox = scale_bbox_back(row[0:4], scale, pad, width, height)
         if bbox is None:
@@ -97,14 +103,25 @@ def parse_output(output: np.ndarray, scale: float, pad,
         area = (bbox[2] - bbox[0]) * (bbox[3] - bbox[1])
         if area > max_area_ratio * width * height:
             continue          # 整帧/大半帧的假框：不拿来做 ROI
-        if best is None or score > best[0]:
-            best = (score, cid, bbox)
-    if best is None:
+        dets.append({"ok": True, "bbox": bbox, "score": score,
+                     "class_id": cid, "error": None})
+    return dets, None
+
+
+def parse_output(output: np.ndarray, scale: float, pad,
+                 width: int, height: int, conf: float,
+                 class_id: Optional[int] = 1,
+                 max_area_ratio: float = 0.6) -> dict:
+    """解析 [1,300,6] / [1,300,42] 输出，返回最高分的检测。"""
+    dets, err = parse_output_all(output, scale, pad, width, height, conf,
+                                 class_id, max_area_ratio)
+    if err is not None:
+        return {"ok": False, "bbox": None, "score": 0.0,
+                "class_id": -1, "error": err}
+    if not dets:
         return {"ok": False, "bbox": None, "score": 0.0,
                 "class_id": -1, "error": None}
-    score, cid, bbox = best
-    return {"ok": True, "bbox": bbox, "score": score,
-            "class_id": cid, "error": None}
+    return max(dets, key=lambda d: d["score"])
 
 
 def _model_label(path: str) -> str:
@@ -119,14 +136,16 @@ def _model_label(path: str) -> str:
 
 class YoloRoi:
     def __init__(self, model_path: str, device: str = "CPU",
-                 conf: float = 0.5, class_id: int = 1,
+                 conf: float = 0.5, class_id: Optional[int] = 1,
                  fallback_model_path: str = "",
                  max_area_ratio: float = 0.6):
         self.model_path = str(model_path)
         self.fallback_model_path = str(fallback_model_path or "")
         self.device = str(device)
         self.conf = float(conf)
-        self.class_id = int(class_id)
+        # None / 负数 = 不按类别过滤
+        self.class_id = (None if class_id is None or int(class_id) < 0
+                         else int(class_id))
         self.max_area_ratio = float(max_area_ratio)
 
         self._infer_request = None
@@ -190,30 +209,42 @@ class YoloRoi:
         return False
 
     # ------------------------------------------------------------ 推理
-    def infer(self, color_bgr: np.ndarray) -> dict:
+    def _infer_raw(self, color_bgr: np.ndarray):
+        """返回 (dets, error, ms)。dets 每项：ok/bbox/score/class_id。"""
         t0 = time.perf_counter()
-        base = {"ok": False, "bbox": None, "score": 0.0,
-                "class_id": -1, "ms": 0.0, "error": None,
-                "model": self.model_name}
         if not self._ensure_model():
-            base["error"] = self.error or "模型不可用"
-            base["ms"] = (time.perf_counter() - t0) * 1000.0
-            return base
+            return [], (self.error or "模型不可用"), \
+                (time.perf_counter() - t0) * 1000.0
         try:
             blob, scale, pad = preprocess_letterbox(color_bgr)
             self._infer_request.infer({self._input_name: blob})
             out = self._infer_request.get_output_tensor(0).data
             h, w = color_bgr.shape[:2]
-            res = parse_output(out, scale, pad, w, h, self.conf,
-                               self.class_id, self.max_area_ratio)
-            res["ms"] = (time.perf_counter() - t0) * 1000.0
-            res["model"] = self.model_name
-            return res
+            dets, err = parse_output_all(
+                out, scale, pad, w, h, self.conf,
+                self.class_id, self.max_area_ratio)
+            return dets, err, (time.perf_counter() - t0) * 1000.0
         except Exception as exc:  # noqa: BLE001
             if not self._warned:
                 self._warned = True
                 logger.warning("YOLO 推理失败，后续回退灯窗/深度: %s", exc)
-            base.update(error=f"{type(exc).__name__}: {exc}",
-                        ms=(time.perf_counter() - t0) * 1000.0,
-                        model=self.model_name)
+            return [], f"{type(exc).__name__}: {exc}", \
+                (time.perf_counter() - t0) * 1000.0
+
+    def infer(self, color_bgr: np.ndarray) -> dict:
+        dets, err, ms = self._infer_raw(color_bgr)
+        base = {"ok": False, "bbox": None, "score": 0.0,
+                "class_id": -1, "ms": ms, "error": err,
+                "model": self.model_name}
+        if err is not None or not dets:
             return base
+        best = max(dets, key=lambda d: d["score"])
+        best.update(ms=ms, model=self.model_name)
+        return best
+
+    def infer_all(self, color_bgr: np.ndarray) -> List[dict]:
+        """返回所有达到 conf 的检测，供需要多目标的上层使用。"""
+        dets, _err, ms = self._infer_raw(color_bgr)
+        for det in dets:
+            det.update(ms=ms, model=self.model_name)
+        return dets

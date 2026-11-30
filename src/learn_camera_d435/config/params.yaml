@@ -22,8 +22,8 @@ d435_camera:
     #   exposure 单位 100µs，100 = 10ms；超过 166（约 1/60s）运动就糊。
     #   画面整体太暗先加 gain，仍不够再小幅加 exposure。
     auto_exposure: false
-    exposure: 60.0
-    gain: 0.0
+    exposure: 150.0
+    gain: 50.0
     # 0=关闭，1=50Hz，2=60Hz，3=自动；国内市电选 1，减少频闪条纹
     power_line_frequency: 1
     sharpness: 50
@@ -33,11 +33,20 @@ d435_camera:
 
 yolo_detector:
   ros__parameters:
-    model_path: /home/cheng/my_program/ros2_ws/src/BIT_RM_eng_vision/src/assets/models/openvino_best/best.xml
+    # v10.12：YOLO26s 纯检测模型（metadata: task=detect，输出 [1,N,6]），
+    # 类别 0=pillar / 1=exchange。只提供 bbox，不带关键点。
+    model_path: /home/cheng/my_program/ros2_ws/src/BIT_RM_eng_vision/RM26_engineer_exchange_model/yolo/v10.12/openvino_best/best.xml
+    # v10.12 权重已从 hf-mirror 下载（原 LFS 指针备份为
+    # best.bin.lfs-pointer-20261130）。回退模型仅作兜底：主模型损坏/缺失时
+    # 用 v11.02（pose 模型，前 6 列同样是 bbox）。
+    ov_fallback_model_path: /home/cheng/my_program/ros2_ws/src/BIT_RM_eng_vision/src/assets/models/openvino_best/best.xml
+    ov_device: CPU
+    ov_max_area_ratio: 0.6
     class_name: pillar
     # 注意：这里故意用较低的验证阈值，保证跟踪阶段还能拿到框。
     # FoundationPose 节点用自己的 det_acquire_conf 决定是否注册。
     conf: 0.25
+    # 仅 Ultralytics（.pt/.engine）使用；OpenVINO 走 ov_device
     device: "0"
     process_rate: 30.0
     publish_debug_image: true

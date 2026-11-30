@@ -7,13 +7,13 @@
 
 支持两种权重：
   · Ultralytics 权重（.pt / .engine）：用 ultralytics 推理
-  · OpenVINO IR（.xml + 同目录 .bin）：用 pose_detect_pkg.detect_roi 推理
-    这类模型的输出是自定义格式（框 + 12 关键点），ultralytics 读不了，
-    所以走 BIT_RM_eng_vision 里现成的推理代码。
+  · OpenVINO IR（.xml + 同目录 .bin）：用本包的 yolo_roi.YoloRoi 推理。
+    YoloRoi 只读每行前 6 列，所以纯 bbox 检测模型（[1,N,6]）和带关键点的
+    YOLO-Pose 模型（[1,N,42]）都能用；主模型不可用时还能自动回退到
+    ov_fallback_model_path。
 """
 
 import os
-import sys
 
 os.environ.setdefault("YOLO_CONFIG_DIR", "/tmp/fp_ultralytics")
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
@@ -28,12 +28,25 @@ from sensor_msgs.msg import Image
 from vision_msgs.msg import (Detection2D, Detection2DArray,
                              ObjectHypothesisWithPose)
 
-# OpenVINO 推理代码所在的工作区（source 过就直接能 import，
-# 没 source 时用下面这些路径兜底）
-OV_PKG_PATHS = [
-    "/home/cheng/my_program/ros2_ws/src/BIT_RM_eng_vision/src/pose_detect_pkg",
-    "/home/cheng/my_program/ros2_ws/install/pose_detect_pkg/lib/python3.10/site-packages",
-]
+from yolo_roi import YoloRoi
+
+# HKUST RM26 engineer_exchange 模型的类别表（v10.12 / v11.02 相同）。
+OV_CLASS_NAMES = {0: "pillar", 1: "exchange"}
+
+
+def resolve_ov_class_id(text):
+    """类别名/编号 -> OpenVINO 模型的 class_id；空字符串返回 None（不过滤）。"""
+    text = str(text or "").strip()
+    if not text:
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    for cid, name in OV_CLASS_NAMES.items():
+        if name == text:
+            return cid
+    raise ValueError(f"OpenVINO 类别 {text!r} 不存在；可用类别: {OV_CLASS_NAMES}")
 
 
 def resolve_class_id(text, names):
@@ -58,6 +71,10 @@ class YoloDetectNode(Node):
         self.conf = float(self.declare_parameter("conf", 0.25).value)
         self.device = str(self.declare_parameter("device", "0").value)
         self.ov_device = str(self.declare_parameter("ov_device", "CPU").value)
+        ov_fallback = str(self.declare_parameter(
+            "ov_fallback_model_path", "").value)
+        self.ov_max_area_ratio = float(self.declare_parameter(
+            "ov_max_area_ratio", 0.6).value)
         process_rate = float(self.declare_parameter("process_rate", 30.0).value)
         self.publish_debug = bool(self.declare_parameter(
             "publish_debug_image", True).value)
@@ -72,24 +89,25 @@ class YoloDetectNode(Node):
             raise FileNotFoundError(f"找不到 YOLO 权重: {model_path!r}")
 
         self.class_name = class_name
-        self.detect_roi = None
         self.model = None
+        self.yolo_roi = None
         self.classes = None
         self.class_id = None
+        self._ov_error_logged = False
 
         if model_path.endswith(".xml"):
-            # ---- OpenVINO IR ----
-            self.get_logger().info(f"加载 OpenVINO 模型: {model_path}")
-            self.detect_roi = self._import_detect_roi()
-            self.detect_roi.configure(model_path, self.ov_device)
-            if class_name and class_name not in self.detect_roi.CLASS_NAMES.values():
-                raise ValueError(
-                    f"类别 {class_name!r} 不存在；模型类别: "
-                    f"{self.detect_roi.CLASS_NAMES}")
+            # ---- OpenVINO IR（YoloRoi 懒加载，支持 6 列 bbox / 42 列 pose）----
+            ov_class_id = resolve_ov_class_id(class_name)
+            self.yolo_roi = YoloRoi(
+                model_path, self.ov_device, self.conf, ov_class_id,
+                ov_fallback, self.ov_max_area_ratio)
             self.mode = "openvino"
             self.get_logger().info(
-                f"OpenVINO 就绪，类别={class_name or '全部'} "
-                f"conf={self.conf} device={self.ov_device}")
+                f"OpenVINO 已配置：主模型 {model_path}，类别="
+                f"{class_name or '全部'} conf={self.conf} "
+                f"device={self.ov_device}")
+            if ov_fallback:
+                self.get_logger().info(f"OpenVINO 回退模型: {ov_fallback}")
         else:
             # ---- Ultralytics ----
             self.get_logger().info(f"加载 YOLO: {model_path}")
@@ -117,18 +135,6 @@ class YoloDetectNode(Node):
         self.timer = self.create_timer(1.0 / max(process_rate, 1.0),
                                        self._process)
 
-    @staticmethod
-    def _import_detect_roi():
-        try:
-            from pose_detect_pkg import detect_roi
-            return detect_roi
-        except ImportError:
-            for p in OV_PKG_PATHS:
-                if p not in sys.path:
-                    sys.path.insert(0, p)
-            from pose_detect_pkg import detect_roi
-            return detect_roi
-
     def _image_cb(self, msg):
         # 只保留最新帧；推理慢时宁可丢帧也不排队
         self.latest_msg = msg
@@ -138,13 +144,17 @@ class YoloDetectNode(Node):
     def _detect(self, img):
         """返回 [(x1,y1,x2,y2,score,class_name), ...]。"""
         if self.mode == "openvino":
-            dets = self.detect_roi.extract_poses_and_bboxes(
-                img,
-                class_name=self.class_name or None,
-                conf_thres=self.conf)
+            dets = self.yolo_roi.infer_all(img)
+            if not dets and self.yolo_roi.error and not self._ov_error_logged:
+                self._ov_error_logged = True
+                self.get_logger().warn(
+                    f"OpenVINO 模型不可用（{self.yolo_roi.error}），"
+                    "后续帧将继续重试/回退")
             return [(float(d["bbox"][0]), float(d["bbox"][1]),
                      float(d["bbox"][2]), float(d["bbox"][3]),
-                     float(d["score"]), str(d["class_name"]))
+                     float(d["score"]),
+                     OV_CLASS_NAMES.get(int(d["class_id"]),
+                                         str(d["class_id"])))
                     for d in dets]
 
         kwargs = {"conf": self.conf, "verbose": False, "device": self.device}
