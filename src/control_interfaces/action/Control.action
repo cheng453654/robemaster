@@ -1,0 +1,25 @@
+# Goal
+int32 STOP=-1
+int32 STEP0=0
+int32 STEP1=1
+int32 STEP2=2
+int32 STEP3=3
+int32 STEP4=4
+int32 CANCEL=9
+int32 HOLEONRIGHT=100
+int32 HOLEONLEFT=101
+int32 CHECK_ORIENTATION=108
+int32 GRIP=110
+int32 RELEASE=111
+
+int32 command
+int32 hole
+
+---
+# result
+bool global_success
+
+---
+# feedback
+bool local_seccess
+geometry_msgs/Pose pose

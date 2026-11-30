@@ -1,0 +1,418 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This URDF was automatically created by SolidWorks to URDF Exporter! Originally created by Stephen Brawner (brawner@gmail.com) 
+     Commit Version: 1.6.0-4-g7f85cfe  Build Version: 1.6.7995.38578
+     For more information, please see http://wiki.ros.org/sw_urdf_exporter -->
+<robot
+  name="description2_2">
+  <link
+    name="base_link">
+    <inertial>
+      <origin
+        xyz="-0.00168140518370594 0.00437059214504845 0.00250612566764593"
+        rpy="0 0 0" />
+      <mass
+        value="0.0659493308908895" />
+      <inertia
+        ixx="4.63972546327458E-05"
+        ixy="-2.95531024785245E-06"
+        ixz="1.84563775778469E-09"
+        iyy="5.26419086076061E-05"
+        iyz="1.3616642269972E-09"
+        izz="9.87650795493623E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://description2_2/meshes/base_link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://description2_2/meshes/base_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link
+    name="link1">
+    <inertial>
+      <origin
+        xyz="-5.24952039056142E-05 0.00105203807572793 0.041577744521085"
+        rpy="0 0 0" />
+      <mass
+        value="0.475623327735254" />
+      <inertia
+        ixx="0.000335890471132139"
+        ixy="-1.8886451504229E-08"
+        ixz="7.8229416696685E-09"
+        iyy="0.000241323196961388"
+        iyz="1.2157179611679E-07"
+        izz="0.000248432142512498" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://description2_2/meshes/link1.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://description2_2/meshes/link1.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="joint1"
+    type="continuous">
+    <origin
+      xyz="0 0 0"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link1" />
+    <axis
+      xyz="0 0 1" />
+  </joint>
+  <link
+    name="link2">
+    <inertial>
+      <origin
+        xyz="0.00597541181277376 0.109602835317853 0.0227186284131551"
+        rpy="0 0 0" />
+      <mass
+        value="0.498671917443408" />
+      <inertia
+        ixx="0.00353252781905713"
+        ixy="-2.51058101874435E-06"
+        ixz="-6.25541490534195E-07"
+        iyy="0.000319144931436472"
+        iyz="-0.000641004838474838"
+        izz="0.00322920827781953" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://description2_2/meshes/link2.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.866666666666667 0.909803921568627 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://description2_2/meshes/link2.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="joint2"
+    type="continuous">
+    <origin
+      xyz="-0.0178695245863997 0.000999999999999945 0.0429999999999996"
+      rpy="0 0 0" />
+    <parent
+      link="link1" />
+    <child
+      link="link2" />
+    <axis
+      xyz="1 0 0" />
+  </joint>
+  <link
+    name="link3">
+    <inertial>
+      <origin
+        xyz="-0.00843603689582987 0.115664101296262 -0.0740803381502801"
+        rpy="0 0 0" />
+      <mass
+        value="0.683725588664622" />
+      <inertia
+        ixx="0.000597241842021961"
+        ixy="1.68853320789867E-07"
+        ixz="-1.94180681683954E-07"
+        iyy="0.000362322118387026"
+        iyz="0.000102961620870512"
+        izz="0.000444992880072962" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://description2_2/meshes/link3.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.866666666666667 0.909803921568627 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://description2_2/meshes/link3.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="joint3"
+    type="continuous">
+    <origin
+      xyz="0.0296195245863974 0.244644697407832 0.0514681652114808"
+      rpy="3.14159265358979 0 0" />
+    <parent
+      link="link2" />
+    <child
+      link="link3" />
+    <axis
+      xyz="1 0 0" />
+  </joint>
+  <link
+    name="link4">
+    <inertial>
+      <origin
+        xyz="-4.70804287102389E-05 -0.011649497932675 0.111212878038716"
+        rpy="0 0 0" />
+      <mass
+        value="0.548143578902333" />
+      <inertia
+        ixx="0.000314600057410481"
+        ixy="-1.97594059441289E-07"
+        ixz="1.08007701319363E-06"
+        iyy="0.000438429435872733"
+        iyz="1.13973533766575E-07"
+        izz="0.000265249335174979" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://description2_2/meshes/link4.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.866666666666667 0.909803921568627 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://description2_2/meshes/link4.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="joint4"
+    type="continuous">
+    <origin
+      xyz="-0.0117500000000007 0.153317136620161 -0.0993341182664012"
+      rpy="2.75796355036572 1.20861450099811 -1.97826783612663" />
+    <parent
+      link="link3" />
+    <child
+      link="link4" />
+    <axis
+      xyz="0 0 1" />
+  </joint>
+  <link
+    name="link5">
+    <inertial>
+      <origin
+        xyz="-0.00413824178187061 0.054041086854754 -0.00235434474357249"
+        rpy="0 0 0" />
+      <mass
+        value="0.133996463571205" />
+      <inertia
+        ixx="9.09509932633927E-05"
+        ixy="-6.94793882973434E-09"
+        ixz="1.0105830784922E-08"
+        iyy="8.43773020902264E-05"
+        iyz="-1.19158515534561E-06"
+        izz="2.74618226964393E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://description2_2/meshes/link5.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://description2_2/meshes/link5.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="joint5"
+    type="continuous">
+    <origin
+      xyz="0 0.0662000000000001 0.186057290265473"
+      rpy="-3.14159265358939 1.56033161843489 0" />
+    <parent
+      link="link4" />
+    <child
+      link="link5" />
+    <axis
+      xyz="0 1 0" />
+  </joint>
+  <link
+    name="link6">
+    <inertial>
+      <origin
+        xyz="0.0137439841870831 0.00999635646251337 0.0675304987655584"
+        rpy="0 0 0" />
+      <mass
+        value="0.101439423269386" />
+      <inertia
+        ixx="3.0119694387522E-05"
+        ixy="-3.78990512672665E-06"
+        ixz="-5.82251969950039E-06"
+        iyy="3.11667179934566E-05"
+        iyz="-5.87344314915309E-06"
+        izz="2.69079893792288E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://description2_2/meshes/link6.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://description2_2/meshes/link6.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="joint6"
+    type="continuous">
+    <origin
+      xyz="0 0.0662000000091231 0"
+      rpy="1.5707963267949 0.638780650059267 -1.57079632679489" />
+    <parent
+      link="link5" />
+    <child
+      link="link6" />
+    <axis
+      xyz="0 0 1" />
+  </joint>
+  <link
+    name="link7">
+    <inertial>
+      <origin
+        xyz="-0.014747559478363 0.0183333172179186 0.0178771241256412"
+        rpy="0 0 0" />
+      <mass
+        value="0.0500069256841105" />
+      <inertia
+        ixx="2.31516586577578E-05"
+        ixy="3.01801305549867E-06"
+        ixz="2.67461124294562E-08"
+        iyy="1.70619372677159E-05"
+        iyz="-5.57663591481723E-08"
+        izz="1.16813586808833E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://description2_2/meshes/link7.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://description2_2/meshes/link7.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="joint7"
+    type="continuous">
+    <origin
+      xyz="-0.0314590763065633 -0.000768579909740774 0.077550000060764"
+      rpy="1.5707963267949 -1.20490489803334 0.633369807482943" />
+    <parent
+      link="link6" />
+    <child
+      link="link7" />
+    <axis
+      xyz="0 0 1" />
+  </joint>
+</robot>

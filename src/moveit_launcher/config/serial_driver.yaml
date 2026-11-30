@@ -1,0 +1,8 @@
+engineer_serial_driver:
+  ros__parameters:
+    debug: false
+    state_pub_rate: 100.0  # 发布状态的频率，单位Hz
+    device_name: "/tmp/ttyUSB0"
+    baudrate: 115200
+    payload_length: 33 # 数据包中有效载荷的长度，不包括头、长度、校验等额外字节
+    serial_delay: 5 # 发送数据包后等待的时间，单位毫秒

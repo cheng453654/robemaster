@@ -1,0 +1,50 @@
+armplanner:
+  ros__parameters: 
+    # 是否启用debug
+    debug: true
+    # 第一步移动到目标圆柱前方的参数
+    approach_distance: 0.1
+    # 目标圆柱位置
+    target_x: 0.0
+    target_y: -0.205
+    target_z: 0.200
+    target_roll: 1.57
+    target_pitch: 0.0
+    target_yaw: 3.14
+
+    # 以可动夹爪在上方为准，能量核心孔洞在右侧时
+    spike_x_1: 0.006
+    spike_y_1: 0.0
+    spike_z_1: 0.077
+    spike_roll_1: 0.0
+    spike_pitch_1: 1.57
+    spike_yaw_1: -4.052 # 1.57-2.482 -3.14
+    # 以可动夹爪在上方为准，能量核心孔洞在左侧时
+    spike_x_2: 0.006
+    spike_y_2: 0.0
+    spike_z_2: 0.077
+    spike_roll_2: 0.0
+    spike_pitch_2: -1.57
+    spike_yaw_2: -4.052 # -1.57+2.482 - 3.14
+
+    # 第一次旋转
+    # 旋转中心(相对spike)
+    center1_x: 0.0
+    center1_y: 0.110
+    center1_z: -0.16425
+    # 旋转轴(相对spike)
+    axis1_x: 1.0
+    axis1_y: 0.0
+    axis1_z: 0.0
+    rotation1_angle: -1.57 # 弧度制
+
+    # 第二次旋转
+    # 第二个旋转中心(相对spike)
+    center2_x: 0.0
+    center2_y: 0.0
+    center2_z: -0.16425
+    # 旋转轴(相对spike)
+    axis2_x: 0.0
+    axis2_y: 1.0
+    axis2_z: 0.0
+    rotation2_angle: 0.9 # 弧度制

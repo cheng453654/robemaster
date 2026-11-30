@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<library path="arm_hardware">
+
+  <class
+      name="arm_hardware/ArmSystem"
+      type="arm_hardware::ArmSystem"
+      base_class_type="hardware_interface::SystemInterface">
+
+    <description>
+      Hardware interface for my custom 7-DOF robotic arm using serial communication.
+      Implements read() and write() to communicate with microcontroller.
+    </description>
+
+  </class>
+
+</library>

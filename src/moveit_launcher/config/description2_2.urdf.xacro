@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="description2_2">
+    <xacro:arg name="initial_positions_file" default="initial_positions.yaml" />
+
+    <!-- Import description2_2 urdf file -->
+    <xacro:include filename="$(find description2_2)/urdf/description2_2.urdf" />
+
+    <!-- Import control_xacro -->
+    <xacro:include filename="description2_2.ros2_control.xacro" />
+
+
+    <xacro:description2_2_ros2_control name="arm_system" initial_positions_file="$(arg initial_positions_file)"/>
+
+</robot>
