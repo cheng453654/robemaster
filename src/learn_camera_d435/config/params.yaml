@@ -19,11 +19,11 @@ d435_camera:
     emitter_enabled: true
     # 彩色相机曝光。物体是黑色、L 形灯条发光，自动曝光会被灯条带偏，
     # 把黑色本体压进噪声里，所以改手动。目标是本体灰度落在 40~90：
-    #   exposure 单位 100µs，150 = 15ms；超过 166（约 1/60s）运动就糊。
+    #   exposure 单位 100µs，100 = 10ms；超过 166（约 1/60s）运动就糊。
     #   画面整体太暗先加 gain，仍不够再小幅加 exposure。
     auto_exposure: false
     exposure: 150.0
-    gain: 120.0
+    gain: 50.0
     # 0=关闭，1=50Hz，2=60Hz，3=自动；国内市电选 1，减少频闪条纹
     power_line_frequency: 1
     sharpness: 50
@@ -33,11 +33,20 @@ d435_camera:
 
 yolo_detector:
   ros__parameters:
-    model_path: /home/cheng/datasets/part4_yolo/runs/part4_v2_132/weights/best.pt
-    class_name: part4
+    # v10.12：YOLO26s 纯检测模型（metadata: task=detect，输出 [1,N,6]），
+    # 类别 0=pillar / 1=exchange。只提供 bbox，不带关键点。
+    model_path: /home/cheng/my_program/ros2_ws/src/BIT_RM_eng_vision/RM26_engineer_exchange_model/yolo/v10.12/openvino_best/best.xml
+    # v10.12 权重已从 hf-mirror 下载（原 LFS 指针备份为
+    # best.bin.lfs-pointer-20261130）。回退模型仅作兜底：主模型损坏/缺失时
+    # 用 v11.02（pose 模型，前 6 列同样是 bbox）。
+    ov_fallback_model_path: /home/cheng/my_program/ros2_ws/src/BIT_RM_eng_vision/src/assets/models/openvino_best/best.xml
+    ov_device: CPU
+    ov_max_area_ratio: 0.6
+    class_name: pillar
     # 注意：这里故意用较低的验证阈值，保证跟踪阶段还能拿到框。
     # FoundationPose 节点用自己的 det_acquire_conf 决定是否注册。
     conf: 0.25
+    # 仅 Ultralytics（.pt/.engine）使用；OpenVINO 走 ov_device
     device: "0"
     process_rate: 30.0
     publish_debug_image: true
@@ -58,12 +67,12 @@ foundationpose:
     mesh_scale: 1.0
 
     mask_mode: sam
-    sam_checkpoint: /home/cheng/test/RCIA_Benmao_Vision/models/sam/sam_vit_b_01ec64.pth
-    sam_model_type: vit_b
+    sam_checkpoint: /home/cheng/models/sam/mobile_sam.pt
+    sam_model_type: vit_t
     sam_select: score
     # 6GB 桌面卡保持 false（每次用完释放）；Jetson 16GB 统一内存可设 true，
     # 避免每次注册都重新加载 SAM（省 1~2 秒）
-    sam_keep_loaded: false
+    sam_keep_loaded: true
 
     est_refine_iter: 5
     # 跟踪迭代次数：1 更流畅（实测约 26Hz），2 更准但只有约 15Hz。
@@ -80,10 +89,10 @@ foundationpose:
     # 注册后的稳定性验证：先跟踪 settle_frames 帧，窗口内所有位姿相对
     # 首帧的偏差都不超过阈值才提交（发布）位姿；超时仍不稳定则丢弃本次
     # 锁定、回到搜索。settle_frames: 0 关闭验证（注册完立即发布）。
-    settle_frames: 10
-    settle_dt: 0.005      # 窗口内最大平移偏差（米）
-    settle_ddeg: 1.5      # 窗口内最大旋转偏差（度）
-    settle_timeout: 3.0   # 超时（秒）
+    settle_frames: 6
+    settle_dt: 0.010      # 窗口内最大平移偏差（米）
+    settle_ddeg: 5.0      # 窗口内最大旋转偏差（度）
+    settle_timeout: 6.0   # 超时（秒）
     smooth: 0.0
     motion_predict: 0.0
     fp_debug: false
@@ -151,3 +160,121 @@ image_viewer:
     image_topic: /foundationpose/debug_image
     window_name: FoundationPose ROS
     display_rate: 30.0
+
+# ---- 单纯 YOLO-Pose + PnP（不经过 FoundationPose，只做 pillar）----
+pose_pnp:
+  ros__parameters:
+    model_path: /home/cheng/my_program/ros2_ws/src/BIT_RM_eng_vision/src/assets/models/openvino_best/best.xml
+    class_name: pillar
+    conf: 0.5
+    ov_device: CPU
+    # 关键点可见性阈值：低于它的点不参与 PnP
+    kpt_score_min: 0.3
+    process_rate: 30.0
+    image_topic: /camera/color/image_raw
+    camera_info_topic: /camera/color/camera_info
+    depth_topic: /camera/depth/image_raw
+    # 用深度锚定 PnP 的尺度（消除平面点 PnP 的尺度歧义）
+    depth_anchor: true
+    depth_min_pixels: 20
+    pose_topic: /pnp/object_pose
+    debug_image_topic: /pnp/debug_image
+    object_frame: pillar
+    publish_tf: true
+    # 4 重对称分支校正：用灯窗贴图的亮点位置在 4 个 90° 等价位姿中选正确的
+    branch_check: true
+    texture_path: /home/cheng/learn_ws/src/learn_camera_d435/models/part4_mark.png
+    texture_span_mm: 150.0
+    # 贴图 xy 与物体系 xy 的朝向差（校准用，先填 0，跑起来看 branch 是否稳定）
+    texture_yaw_offset_deg: 0.0
+    # 90°/270° 分支得分≈0，180° 分支只差 ~3%，阈值取 1.02
+    branch_min_margin: 1.02
+    branch_min_face_cos: 0.5
+    # 形状法 4 选 1 是否覆盖贴图投票；CAD 方窗布局未标定前保持 false
+    shape_override: false
+    # 分支投票：窗口内攒够多数票才切换，避免单帧噪声导致 90° 翻转
+    branch_vote_window: 9
+    branch_vote_min: 5
+    # 连续偏航细搜的半范围（度）。当前成像下亮度目标函数是平的，
+    # 细搜只会引入噪声，默认关闭；连续偏航由 PnP 关键点给出。
+    branch_refine_range_deg: 0.0
+    # 调试图坐标轴长度（米）
+    axis_length: 0.05
+    # 时序滤波：跳变门限 + 指数平滑
+    pose_filter: true
+    max_jump_mm: 30.0
+    max_jump_deg: 15.0
+    smooth_alpha: 0.2
+    publish_debug_image: true
+
+# ---- 能量单元初始位姿：深度/ICP + 灯窗 4 分支 → M3T（mesh 系）----
+energy_init:
+  ros__parameters:
+    color_topic: /camera/color/image_raw
+    depth_topic: /camera/depth/image_raw
+    camera_info_topic: /camera/color/camera_info
+    m3t_pose_topic: /m3t/object_pose
+
+    mesh_path: /home/cheng/learn_ws/src/learn_camera_d435/models/energy_unit.obj
+    # 红队贴图；light_color=blue 时节点会自动改用同目录 blue/part4_mark.png
+    mark_texture_path: /home/cheng/learn_ws/src/learn_camera_d435/models/part4_mark.png
+    uv_span_mm: 150.0
+    mark_plane_z_m: 0.017
+    texture_yaw_offset_deg: 0.0
+
+    # 自动 ROI 默认开启；手动框只在 use_manual_rect=true 时生效
+    use_manual_rect: false
+    manual_rect: ""              # "x,y,w,h"
+
+    depth_min_m: 0.25
+    depth_max_m: 1.2
+    plane_distance_m: 0.008
+    cluster_eps_m: 0.015
+    cluster_min_points: 30
+    voxel_size_m: 0.004
+
+    icp_max_correspondence_m: 0.025
+    icp_max_iteration: 80
+    icp_fitness_min: 0.25
+    icp_multi_start: true
+    icp_samples: 15000
+    # ICP 较重，处理频率低于发布频率；发布仍保持 15Hz 同一姿态
+    process_hz: 3.0
+
+    light_color: "red"           # red | blue
+    light_excess_threshold: 40.0
+    light_white_threshold: 160.0
+    mask_dilate_px: 2
+    roi_expand: 1.6
+    branch_min_samples: 30
+
+    vote_window: 9
+    vote_min: 5
+    branch_min_margin: 1.02
+    face_min_cos: 0.5
+    # 综合得分权重
+    w_hit: 1.0
+    w_iou: 1.0
+    w_square: 2.0
+    w_chamfer: 0.5
+
+    yaw_refine_range_deg: 30.0
+    yaw_refine_step_deg: 2.0
+
+    init_publish_hz: 15.0
+    show_window: true
+    debug_rate: 15.0
+    save_startup_debug: true
+    startup_debug_path: /tmp/energy_init_startup.png
+    axis_length: 0.05
+    force_branch: -1             # 仅调试：0..3 强制分支，-1 关闭
+
+    # ---- YOLO ROI（OpenVINO IR；只取 exchange bbox，class_id=1）----
+    # v10.12 的 .bin 若仍是 Git LFS 指针，会自动回退 v11.02 并 WARN。
+    yolo_model_path: /home/cheng/my_program/ros2_ws/src/BIT_RM_eng_vision/RM26_engineer_exchange_model/yolo/v10.12/openvino_best/best.xml
+    yolo_fallback_model_path: /home/cheng/my_program/ros2_ws/src/BIT_RM_eng_vision/src/assets/models/openvino_best/best.xml
+    yolo_device: CPU
+    yolo_conf: 0.5
+    yolo_class_id: 1             # 0=pillar, 1=exchange
+    yolo_roi_expand: 1.1
+    yolo_max_area_ratio: 0.6     # 大于该面积比的框视为假框，换次高分/回退灯窗

@@ -33,6 +33,8 @@ install(PROGRAMS
   src/d435_camera_node.py
   src/yolo_detect_node.py
   src/foundationpose_node.py
+  src/pose_pnp_node.py
+  src/energy_init_node.py
   src/image_view_node.py
   DESTINATION lib/${PROJECT_NAME}
 )
@@ -41,6 +43,7 @@ install(PROGRAMS
 # 它不需要可执行权限，用 FILES 安装到同一目录即可。
 install(FILES
   src/fp_common.py
+  src/yolo_roi.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

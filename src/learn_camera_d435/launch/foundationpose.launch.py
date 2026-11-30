@@ -10,6 +10,7 @@ from launch.actions import DeclareLaunchArgument, Shutdown
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def _arg_value(name):
@@ -33,16 +34,16 @@ def _resolve_team():
             "（也可以设置 RM_TEAM 环境变量）")
     while True:
         try:
-            ans = input("我方是红队还是蓝队？(red/blue，也可输入红队/蓝队): ")
+            ans = input("目标 MARK 灯条颜色？(1=红色, 2=蓝色): ")
         except EOFError:
             raise RuntimeError(
-                "没有读到队伍输入；请用 team:=red 或 team:=blue 指定")
+                "没有读到颜色输入；请用 team:=red 或 team:=blue 指定")
         ans = ans.strip().lower()
-        ans = {"红": "red", "红队": "red", "蓝": "blue", "蓝队": "blue"}.get(
-            ans, ans)
+        ans = {"1": "red", "红": "red", "红队": "red",
+               "2": "blue", "蓝": "blue", "蓝队": "blue"}.get(ans, ans)
         if ans in ("red", "blue"):
             return ans
-        print("请输入 red 或 blue（红队/蓝队）。")
+        print("请输入 1（红色）或 2（蓝色）。")
 
 
 def generate_launch_description():
@@ -57,6 +58,10 @@ def generate_launch_description():
         target_override if target_override in ("red", "blue")
         else team)
     print(f"[learn_camera_d435] 我方={team}，检测目标颜色={target_color}")
+    if (_arg_value("auto_start") or "false").lower() not in ("true", "1", "yes"):
+        print("[learn_camera_d435] FoundationPose 待命中：摆好目标后运行")
+        print("  ros2 service call /foundationpose/start std_srvs/srv/Trigger")
+        print("或直接用 tools/detect_flow.sh 启动（会自动提示按回车）")
 
     params_file = LaunchConfiguration("params_file")
     return LaunchDescription([
@@ -76,6 +81,11 @@ def generate_launch_description():
             "use_viewer",
             default_value="true",
             description="是否打开 OpenCV 显示窗口（无显示器时设为 false）"),
+        DeclareLaunchArgument(
+            "auto_start",
+            default_value="false",
+            description="false 时 FoundationPose 待命，"
+                        "等 /foundationpose/start 再注册"),
         Node(
             package="learn_camera_d435",
             executable="d435_camera_node.py",
@@ -97,7 +107,10 @@ def generate_launch_description():
             executable="foundationpose_node.py",
             name="foundationpose",
             parameters=[params_file,
-                        {"team": team, "target_color": target_color}],
+                        {"team": team, "target_color": target_color,
+                         "auto_start": ParameterValue(
+                             LaunchConfiguration("auto_start"),
+                             value_type=bool)}],
             output="screen",
             on_exit=Shutdown(),
         ),

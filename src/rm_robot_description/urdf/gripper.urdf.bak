@@ -1,0 +1,171 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="generated_robot">
+  <material name="motor">
+    <color rgba="0.18 0.18 0.2 1" />
+  </material>
+  <material name="shell">
+    <color rgba="0.82 0.84 0.86 1" />
+  </material>
+  <material name="bearing">
+    <color rgba="0.6 0.61 0.63 1" />
+  </material>
+  <material name="structure">
+    <color rgba="0.36 0.4 0.46 1" />
+  </material>
+  <material name="gripper">
+    <color rgba="0.91 0.49 0.2 1" />
+  </material>
+  <link name="base_link">
+    <inertial>
+      <origin xyz="5.4967031e-05 3.6232081e-06 -0.0085331052" rpy="-1.5707963 0 0" />
+      <mass value="0.18654017" />
+      <inertia ixx="0.00015348137" iyy="0.00015412361" izz="8.4144862e-05" ixy="3.8597366e-07" ixz="3.2449615e-07" iyz="-4.1510592e-09" />
+    </inertial>
+    <visual>
+      <material name="motor" />
+      <origin xyz="-0.0020551205 -1.0285 -0.022307251" rpy="-1.5707963 0 0" />
+      <geometry>
+        <mesh filename="package://rm_robot_description/meshes/part_001_DM-J4310P-2EC-V1.1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <material name="structure" />
+      <origin xyz="-0.0020551205 -1.0285 -0.022307251" rpy="-1.5707963 0 0" />
+      <geometry>
+        <mesh filename="package://rm_robot_description/meshes/part_002_-_-1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <material name="structure" />
+      <origin xyz="-0.0020551205 -1.0285 -0.022307251" rpy="-1.5707963 0 0" />
+      <geometry>
+        <mesh filename="package://rm_robot_description/meshes/part_009_-_-1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.0020551205 -1.0285 -0.022307251" rpy="-1.5707963 0 0" />
+      <geometry>
+        <mesh filename="package://rm_robot_description/meshes/part_001_DM-J4310P-2EC-V1.1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0020551205 -1.0285 -0.022307251" rpy="-1.5707963 0 0" />
+      <geometry>
+        <mesh filename="package://rm_robot_description/meshes/part_002_-_-1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0020551205 -1.0285 -0.022307251" rpy="-1.5707963 0 0" />
+      <geometry>
+        <mesh filename="package://rm_robot_description/meshes/part_009_-_-1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="link1">
+    <inertial>
+      <origin xyz="0.0021087449 0.04112298 -0.0081145265" rpy="0 0 0" />
+      <mass value="0.029885338" />
+      <inertia ixx="1.919496e-05" iyy="3.2826725e-06" izz="1.9703179e-05" ixy="3.2841842e-06" ixz="-2.2766734e-08" iyz="-8.923246e-08" />
+    </inertial>
+    <visual>
+      <material name="structure" />
+      <origin xyz="-0.9243301 -0.046692101 0.50397024" rpy="-3.1415927 -1.0471975 0" />
+      <geometry>
+        <mesh filename="package://rm_robot_description/meshes/part_003_-_-2.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <material name="structure" />
+      <origin xyz="-0.9243301 -0.046692101 0.50397024" rpy="-3.1415927 -1.0471975 0" />
+      <geometry>
+        <mesh filename="package://rm_robot_description/meshes/part_008_-_-2.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <material name="structure" />
+      <origin xyz="-0.9243301 -0.046692101 0.50397024" rpy="-3.1415927 -1.0471975 0" />
+      <geometry>
+        <mesh filename="package://rm_robot_description/meshes/part_006_-_-2.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.9243301 -0.046692101 0.50397024" rpy="-3.1415927 -1.0471975 0" />
+      <geometry>
+        <mesh filename="package://rm_robot_description/meshes/part_003_-_-2.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.9243301 -0.046692101 0.50397024" rpy="-3.1415927 -1.0471975 0" />
+      <geometry>
+        <mesh filename="package://rm_robot_description/meshes/part_008_-_-2.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.9243301 -0.046692101 0.50397024" rpy="-3.1415927 -1.0471975 0" />
+      <geometry>
+        <mesh filename="package://rm_robot_description/meshes/part_006_-_-2.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="link2">
+    <inertial>
+      <origin xyz="-0.002031578 0.041139554 -0.0088854718" rpy="0 0 0" />
+      <mass value="0.02988537" />
+      <inertia ixx="1.9050731e-05" iyy="3.3751382e-06" izz="1.9651413e-05" ixy="-3.4183653e-06" ixz="-2.3619104e-08" iyz="8.9619643e-08" />
+    </inertial>
+    <visual>
+      <material name="structure" />
+      <origin xyz="-0.85913931 -0.046692101 0.50397024" rpy="-3.1415927 -1.0471975 0" />
+      <geometry>
+        <mesh filename="package://rm_robot_description/meshes/part_005_-_-2.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <material name="structure" />
+      <origin xyz="-0.85913931 -0.046692101 0.50397024" rpy="-3.1415927 -1.0471975 0" />
+      <geometry>
+        <mesh filename="package://rm_robot_description/meshes/part_004_-_-2.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <material name="structure" />
+      <origin xyz="-0.85913931 -0.046692101 0.50397024" rpy="-3.1415927 -1.0471975 0" />
+      <geometry>
+        <mesh filename="package://rm_robot_description/meshes/part_007_-_-2.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.85913931 -0.046692101 0.50397024" rpy="-3.1415927 -1.0471975 0" />
+      <geometry>
+        <mesh filename="package://rm_robot_description/meshes/part_005_-_-2.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.85913931 -0.046692101 0.50397024" rpy="-3.1415927 -1.0471975 0" />
+      <geometry>
+        <mesh filename="package://rm_robot_description/meshes/part_004_-_-2.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.85913931 -0.046692101 0.50397024" rpy="-3.1415927 -1.0471975 0" />
+      <geometry>
+        <mesh filename="package://rm_robot_description/meshes/part_007_-_-2.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="joint1" type="revolute">
+    <origin xyz="0.023658902 0.023978431 0.02438485" rpy="1.5707963 0 1.0471976" />
+    <parent link="base_link" />
+    <child link="link1" />
+    <axis xyz="0 0 1" />
+    <limit lower="-1.163" upper="0.110" effort="10" velocity="5" />
+  </joint>
+  <joint name="joint2" type="revolute">
+    <origin xyz="-0.0089364896 -0.032478442 0.02438485" rpy="1.5707963 0 1.0471976" />
+    <parent link="base_link" />
+    <child link="link2" />
+    <axis xyz="0 0 1" />
+    <limit lower="-1.57" upper="1.57" effort="10" velocity="5" />
+    <mimic joint="joint1" multiplier="-1" offset="0" />
+  </joint>
+</robot>

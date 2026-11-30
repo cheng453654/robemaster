@@ -148,6 +148,10 @@ class FoundationPoseNode(Node):
                     f"target_color={self.target_color} 但 {key} 为空，"
                     f"继续用 mesh_path: {self.mesh_path}")
         self.mesh_scale = float(p("mesh_scale", 1.0).value)
+        # 启动后是否立即开始搜索/注册。false 时节点加载完权重后待命，
+        # 等 /foundationpose/start（或 reacquire）再开始，用于"确认目标
+        # 静止后再注册"的流程。
+        self.auto_start = bool(p("auto_start", True).value)
 
         self.mask_mode = str(p("mask_mode", "sam").value)
         self.sam_checkpoint = str(p("sam_checkpoint", "").value)
@@ -345,6 +349,7 @@ class FoundationPoseNode(Node):
             f"(vis_dir={np.round(d, 3).tolist()})")
 
     def _init_state(self):
+        self.started = bool(getattr(self, "auto_start", True))
         self.K = None
         self.last_color = None
         self.last_depth = None
@@ -352,6 +357,7 @@ class FoundationPoseNode(Node):
         self.last_processed_stamp = None
         self.last_debug_time = 0.0
         self.last_status = ""
+        self.last_status_time = 0.0
         # 速率统计：每隔 rate_log_period 秒打印一次实际 tick/debug/pose 频率
         self.tick_count = 0
         self.debug_count = 0
@@ -421,6 +427,8 @@ class FoundationPoseNode(Node):
         self.tf_broadcaster = (TransformBroadcaster(self)
                                if self.publish_tf else None)
         self.create_service(Trigger, "~/reacquire", self._reacquire_cb,
+                            callback_group=self.main_cb_group)
+        self.create_service(Trigger, "~/start", self._start_cb,
                             callback_group=self.main_cb_group)
         # 允许运行时用 ros2 param set 调这些参数，不用重启
         self.add_on_set_parameters_callback(self._on_param_update)
@@ -504,7 +512,17 @@ class FoundationPoseNode(Node):
     def _det_cb(self, msg):
         self.last_det = msg
 
+    def _start_cb(self, request, response):
+        """打开"待命"闸门，开始搜索/注册。"""
+        self.started = True
+        self._lose_lock("service start")
+        response.success = True
+        response.message = "started"
+        return response
+
     def _reacquire_cb(self, request, response):
+        # 重新注册也顺带打开待命闸门，避免手动框选被闸门挡住
+        self.started = True
         self._lose_lock("service reacquire")
         response.success = True
         response.message = "reacquiring"
@@ -662,6 +680,12 @@ class FoundationPoseNode(Node):
 
     def _try_acquire(self, color_bgr, rgb, depth, color_msg):
         self.last_color_shape = color_bgr.shape
+        if not self.started:
+            self._publish_status("waiting: start")
+            self._set_debug(None, "waiting: 确认目标静止后按回车开始注册")
+            self._log_search(
+                "待命：调用 /foundationpose/start（或跑 detect_flow.sh 按回车）")
+            return
         dets, age = self._get_dets(color_msg)
         self._publish_status("searching")
 
@@ -1191,9 +1215,13 @@ class FoundationPoseNode(Node):
             self.tf_broadcaster.sendTransform(tf)
 
     def _publish_status(self, text):
-        if text == self.last_status:
+        # 状态变化立即发；长时间不变时每秒重发一次，方便后启动的
+        # 显示节点/监控拿到当前状态
+        now = time.time()
+        if text == self.last_status and now - self.last_status_time < 1.0:
             return
         self.last_status = text
+        self.last_status_time = now
         msg = String()
         msg.data = text
         self.status_pub.publish(msg)

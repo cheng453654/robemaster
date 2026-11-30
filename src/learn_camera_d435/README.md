@@ -63,26 +63,57 @@ source install/setup.bash
 
 ## 启动
 
+### 标准流程（推荐）
+
 ```bash
 ros2 launch learn_camera_d435 foundationpose.launch.py
 ```
 
-启动时会先询问我方队伍：
+1. 终端询问目标 MARK 颜色：输入 `1` = 红色，`2` = 蓝色
+2. 启动相机 + YOLO + 显示窗口，FoundationPose 加载权重后**待命**
+3. 把目标摆到相机前（0.5–0.65 m），确认静止后**在显示窗口里按 `SPACE`**
+4. 才开始搜索/注册
 
-```text
-我方是红队还是蓝队？(red/blue，也可输入红队/蓝队):
-```
+显示窗口的按键：
 
-默认检测**我方颜色**的 MARK（红队 → 红方灯条模型，蓝队 → 蓝方灯条模型），
-并自动选 `params.yaml` 里的 `mesh_path_red` / `mesh_path_blue`。
-非交互启动（Jetson 服务/脚本）直接指定，避免卡在输入：
+| 按键 | 作用 |
+|---|---|
+| `SPACE` / `s` | 开始注册（调用 `/foundationpose/start`） |
+| `r` | 重新注册（调用 `/foundationpose/reacquire`） |
+| `q` / `ESC` | 只关闭显示窗口，其他节点继续运行 |
+
+窗口顶部会显示 FoundationPose 状态（`waiting: start` / `searching` /
+`locked #n`），摆好目标前应该是 `waiting: start`。
+
+无显示器时用脚本，在终端按回车代替：
 
 ```bash
-ros2 launch learn_camera_d435 foundationpose.launch.py team:=red
-RM_TEAM=blue ros2 launch learn_camera_d435 foundationpose.launch.py
-# 需要检测对面颜色时（例如红队找蓝方灯条）：
-ros2 launch learn_camera_d435 foundationpose.launch.py team:=red target_color:=blue
+bash src/learn_camera_d435/tools/detect_flow.sh
 ```
+
+### 手动开始（不用窗口时）
+
+```bash
+ros2 service call /foundationpose/start std_srvs/srv/Trigger
+```
+
+想恢复"启动即搜索"的老行为（不需要按 SPACE）：
+
+```bash
+ros2 launch learn_camera_d435 foundationpose.launch.py team:=red auto_start:=true
+```
+
+### 非交互启动（Jetson / 脚本）
+
+```bash
+ros2 launch learn_camera_d435 foundationpose.launch.py team:=red auto_start:=true
+RM_TEAM=blue ros2 launch learn_camera_d435 foundationpose.launch.py auto_start:=true
+# 需要检测对面颜色时（例如红队找蓝方灯条）：
+ros2 launch learn_camera_d435 foundationpose.launch.py \
+  team:=red target_color:=blue auto_start:=true
+```
+
+颜色决定用哪个模型：`params.yaml` 里的 `mesh_path_red` / `mesh_path_blue`。
 
 启动后会弹出一个 OpenCV 窗口，默认显示
 `/foundationpose/debug_image`（YOLO 框 + mesh 轮廓 + 物体坐标轴 + 状态文字）。

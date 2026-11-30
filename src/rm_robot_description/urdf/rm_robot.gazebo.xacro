@@ -1,0 +1,113 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:if value="$(arg use_gazebo)">
+
+  <!-- ===================== Gazebo Sim（Fortress）参数 ===================== -->
+
+  <!-- 把 base_link 固定到 Gazebo 世界坐标系：
+       world 是 SDF 保留的坐标系名，固定关节会让模型根连杆直接锚定在世界原点。
+       preserveFixedJoint 防止 URDF->SDF 转换时把该固定关节合并掉。 -->
+  <link name="world"/>
+  <joint name="world_to_base" type="fixed">
+    <parent link="world"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+  <gazebo reference="world_to_base">
+    <preserveFixedJoint>true</preserveFixedJoint>
+  </gazebo>
+
+  <gazebo reference="base_link">
+    <selfCollide>false</selfCollide>
+  </gazebo>
+
+  <!-- 网格碰撞体精度较高，关闭相邻连杆自碰撞，避免仿真初期互相穿插抖动 -->
+  <gazebo reference="link1"><selfCollide>false</selfCollide></gazebo>
+  <gazebo reference="link2"><selfCollide>false</selfCollide></gazebo>
+  <gazebo reference="link3"><selfCollide>false</selfCollide></gazebo>
+  <gazebo reference="link4"><selfCollide>false</selfCollide></gazebo>
+  <gazebo reference="link5"><selfCollide>false</selfCollide></gazebo>
+  <gazebo reference="gripper_plate"><selfCollide>false</selfCollide></gazebo>
+  <!-- 手指表面摩擦调大：V 爪夹住的只是腰部的两条线接触，而
+        gz_ros2_control 的位置接口在这里最后只给出约 2 N 的法向夹紧力，
+        mu=3 时抬升物体仍会以约 1.4 cm/s 稳定下滑（摩擦力刚好等于自重）。
+        mu=10 时抬升中物体仍会在爪里下滑约 7 mm，宽肩落到手指顶面被顶住。
+        摩擦系数取 30 后摩擦上限约 60 N，对 0.5 kg 的物体有 12 倍余量。 -->
+  <gazebo reference="gripper_link1">
+    <selfCollide>false</selfCollide>
+    <mu1>30.0</mu1>
+    <mu2>30.0</mu2>
+  </gazebo>
+  <gazebo reference="gripper_link2">
+    <selfCollide>false</selfCollide>
+    <mu1>30.0</mu1>
+    <mu2>30.0</mu2>
+  </gazebo>
+
+  <!-- ===================== ros2_control 硬件接口 ===================== -->
+  <!-- gz_ros2_control 通过该块声明需要在 Gazebo 中被驱动的关节 -->
+  <ros2_control name="GazeboSimSystem" type="system">
+    <hardware>
+      <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+    </hardware>
+
+    <joint name="joint1">
+      <command_interface name="position"/>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+    <joint name="joint2">
+      <command_interface name="position"/>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+    <joint name="joint3">
+      <command_interface name="position"/>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+    <joint name="joint4">
+      <command_interface name="position"/>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+    <joint name="joint5">
+      <command_interface name="position"/>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+    <joint name="joint6">
+      <command_interface name="position"/>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+
+    <joint name="gripper_joint1">
+      <command_interface name="position"/>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+    <joint name="gripper_joint2">
+      <command_interface name="position"/>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+  </ros2_control>
+
+  <!-- gz_ros2_control 系统插件：启动时会拉起 controller_manager，并读取控制器配置 -->
+  <gazebo>
+    <plugin filename="gz_ros2_control-system"
+            name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+      <parameters>$(find rm_robot_description)/config/ros2_control.yaml</parameters>
+      <!-- 指定从哪个节点读取 robot_description，避免与其它启动中的节点重名冲突 -->
+      <robot_param_node>rm_robot_state_publisher</robot_param_node>
+      <ros>
+        <namespace>/</namespace>
+      </ros>
+    </plugin>
+  </gazebo>
+
+  </xacro:if>
+
+</robot>
