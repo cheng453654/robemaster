@@ -4,22 +4,43 @@ armplanner:
     debug: true
     # 第一步移动到目标圆柱前方的参数
     approach_distance: 0.1
-    # 目标圆柱位置
+    # 旧 STEP0~STEP4 的目标位姿；INSERT=113 会用 /target_pose 覆盖 target_pose。
     target_x: 0.0
     target_y: -0.205
     target_z: 0.200
     target_roll: 1.57
     target_pitch: 0.0
     target_yaw: 3.14
+    # 人工提前设定好的固定抓取位姿（GRASP=112 使用，运行中不变）。
+    # 单位：米 / 弧度。按实机标定结果修改这里。
+    grasp_x: 0.0
+    grasp_y: -0.205
+    grasp_z: 0.200
+    grasp_roll: 1.57
+    grasp_pitch: 0.0
+    grasp_yaw: 3.14
+    # 实机首次调试建议 0.2~0.3，确认动作正确后再提高
+    max_velocity_scaling: 0.3
+    max_acceleration_scaling: 0.3
+    # 视觉插入位姿超过这个时间没更新就拒绝 INSERT=113
+    vision_timeout: 2.0
+    # 新视觉桥接（vision_to_moveit.py）的 PoseStamped 话题；旧节点仍用 /target_pose
+    vision_pose_topic: /vision/target_pose
 
-    # 以可动夹爪在上方为准，能量核心孔洞在右侧时
+    # 视觉位姿 = FoundationPose 检测到的“插入位置/工装模型”的位姿。
+    # INSERT=113 用 target_pose * ~link6_to_spike_pose 换算成 link6 目标，
+    # 也就是把下面这个 spike 坐标系对齐到视觉模型坐标系。
+    # 因此 spike_* 要设成：夹住目标后，“应与 FP 模型位姿重合的那个
+    # 目标坐标系”相对 link6 的位姿。若视觉模型原点/朝向和目标对齐点
+    # 不一致，把差值补到这里（或视觉桥接的 offset_xyz/offset_rpy）。
+    # 以可动夹爪在上方为准，孔洞在右侧时
     spike_x_1: 0.006
     spike_y_1: 0.0
     spike_z_1: 0.077
     spike_roll_1: 0.0
     spike_pitch_1: 1.57
     spike_yaw_1: -4.052 # 1.57-2.482 -3.14
-    # 以可动夹爪在上方为准，能量核心孔洞在左侧时
+    # 以可动夹爪在上方为准，孔洞在左侧时
     spike_x_2: 0.006
     spike_y_2: 0.0
     spike_z_2: 0.077

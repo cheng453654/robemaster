@@ -15,7 +15,12 @@
     <joint name="gripper_mount" type="fixed">
         <parent link="gripper_plate"/>
         <child link="${prefix}base_link"/>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <!-- 新机械臂的 link6 安装底面在 link6 坐标系 z≈0.0345 m；
+             旧夹爪平台上移后，其顶面在 z = gripper_lift + 0.013。
+             gripper_base_link 的网格最低点在 local z≈-0.0469，
+             所以 mount 高度取 gripper_lift + 0.013 + 0.0469，
+             让 plate 在最下面、gripper_base_link 正好坐在 plate 上面。 -->
+        <origin xyz="0 0 ${gripper_lift + 0.0599}" rpy="0 0 0"/>
     </joint>
 
     <!-- Gazebo Sim 相关参数：底座固定、ros2_control 硬件接口、gz_ros2_control 插件。

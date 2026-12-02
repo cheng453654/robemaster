@@ -63,13 +63,14 @@
       </link>
     </model>
 
-    <!-- 台子：放在机械臂右侧 0.30 m，台面高 0.15 m。
-         机械臂在零位时 link2 向前平伸到 x≈0.38、z≈0.25~0.35，
-         台子和物体若放在正前方会和静止的臂相交，所以偏到右侧。 -->
+    <!-- 台子：放在机械臂右侧 0.45 m，台面高 0.15 m。
+         新机械臂比旧臂长，目标放在 0.30 m 时肘部要收到 joint3 极限附近
+         （抓取位 joint3≈-2.83，限位 -3.1）；往外挪 15 cm 后同样姿态的
+         joint3 余量从约 0.24 rad 增到约 0.50 rad，运动更稳。 -->
     <include>
       <uri>model://rm_robot_description/models/table</uri>
       <name>table</name>
-      <pose>0 -0.30 0.075 0 0 0</pose>
+      <pose>0 -0.45 0.075 0 0 0</pose>
     </include>
 
     <!-- 可抓取物体：放在台面中心，z = 台面 + 半高。
@@ -78,7 +79,7 @@
     <include>
       <uri>model://rm_robot_description/models/str3d_object</uri>
       <name>str3d_object</name>
-      <pose>0 -0.30 0.225 3.14159265358979 0 0</pose>
+      <pose>0 -0.45 0.225 3.14159265358979 0 0</pose>
     </include>
 
     <!-- 插销工装：part4 浮空固定在机械臂左侧 y = +0.30，模型是 static，

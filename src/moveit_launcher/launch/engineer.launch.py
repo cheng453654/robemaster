@@ -32,10 +32,19 @@ def generate_launch_description():
         description='是否启用虚拟串口'
     )
 
+    # 旧的 control_client 会监听 /gimbal_state 的 mode 0->1 自动发 STEP0~4。
+    # 新流程（GRASP/INSERT）不希望它抢动作，默认关掉；需要旧流程时传 true。
+    start_legacy_client_arg = DeclareLaunchArgument(
+        'start_legacy_client',
+        default_value='false',
+        description='是否启动旧的 control_client 自动 STEP 序列'
+    )
+
     # 获取参数值
     use_rviz = LaunchConfiguration('use_rviz')
     rviz_config = PathJoinSubstitution([FindPackageShare("moveit_launcher"), "config", LaunchConfiguration("rviz_config")])
     use_virtual_serial = LaunchConfiguration('use_virtual_serial')
+    start_legacy_client = LaunchConfiguration('start_legacy_client')
     
     serial_config = os.path.join(
         pkg_share,
@@ -168,7 +177,7 @@ def generate_launch_description():
         executable="control_client",
         name="control_client",
         output="screen",
-
+        condition=IfCondition(start_legacy_client),
     )
 
     TimerAction(
@@ -186,6 +195,7 @@ def generate_launch_description():
         use_rviz_arg,
         rviz_config_arg,
         use_virtual_serial_arg,
+        start_legacy_client_arg,
         virtual_serial_node,
         serial_,
         move_group_node,

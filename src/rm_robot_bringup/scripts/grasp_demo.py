@@ -4,7 +4,7 @@
 用法：
   ros2 launch rm_robot_bringup grasp_demo.launch.py
 
-物体放在机械臂右侧的台子上（世界坐标 (0, -0.30, 0.225)，台面高 0.15 m），
+物体放在机械臂右侧的台子上（世界坐标 (0, -0.45, 0.225)，台面高 0.15 m），
 每次执行完全相同的动作：
   1. 张开夹爪
   2. 手臂到预抓取位（沿工具 z 轴后退 pre_grasp_backoff）
@@ -45,8 +45,8 @@ import PyKDL as kdl
 # （arm_gui.py）共用同一份，改 URDF 时不用两个文件对着改。
 from arm_kinematics import (
     ARM_JOINTS, ARM_JOINT_NAMES, CLOSE_TOOL, GRIPPER_JOINT_NAMES,
-    axis_angle_mat, build_chain, mat_axis_angle, mat_mul, mat_t, mat_vec,
-    quat_to_mat, tool_rotation, tool_rotation_align)
+    NOMINAL_SEED, axis_angle_mat, build_chain, mat_axis_angle, mat_mul,
+    mat_t, mat_vec, quat_to_mat, tool_rotation, tool_rotation_align)
 
 
 
@@ -55,7 +55,9 @@ class GraspDemo(Node):
         super().__init__(name)
 
         self.declare_parameter('object_x', 0.0)
-        self.declare_parameter('object_y', -0.30)
+        # 新臂比旧臂长，目标从 y=-0.30 外移到 -0.45，避免肘部 joint3
+        # 贴到 -3.1 限位。正常情况下以 Gazebo 实时位姿为准，这里只是兜底。
+        self.declare_parameter('object_y', -0.45)
         # 抓取高度：物体腰部（外半径 32.5 mm 的直筒段）占世界 z 0.184~0.258。
         # TCP 取 0.225 时手指覆盖 0.212~0.238，整段仍落在直筒腰上，
         # 手指顶面离宽肩下沿（0.262）有 24 mm。实测夹住后物体会在爪里
@@ -73,6 +75,10 @@ class GraspDemo(Node):
         # 2 cm，抬升时口沿就卡在销顶。改成 -0.03 后平板离宽肩约 15 mm。
         self.declare_parameter('insert_depth', -0.03)      # TCP 到物体中心的沿轴距离
         self.declare_parameter('pre_grasp_backoff', 0.06)  # 预抓取后退距离
+        # 从零位/待机位直接插值到预抓取位时，新机械臂的手臂会从物体/台面上方
+        # 扫过去，实测 joint3/joint4 被挡在离目标 0.13/0.44 rad 的位置。
+        # 先竖直抬到预抓取点上方这个高度，再竖直下降，避开这条扫掠路径。
+        self.declare_parameter('pre_grasp_clearance', 0.22)
         # ---- 抓取校验（防止“夹空/夹偏”继续往下跑）----
         # 物体位姿超过这个秒数没更新就不用（位姿桥接断了要比用旧数据好）
         self.declare_parameter('object_pose_max_age', 1.0)
@@ -101,7 +107,10 @@ class GraspDemo(Node):
         self.declare_parameter('move_away_dy', -0.10)
         self.declare_parameter('move_away_dz', 0.0)
         self.declare_parameter('move_away_duration', 6.0)
-        self.declare_parameter('tcp_offset', 0.105)        # TCP 到 gripper_plate 的距离
+        # TCP 到 gripper_plate 坐标系原点的距离。
+        # gripper_base_link 安装在 plate 顶面（mount z≈0.0944 m），
+        # 所以 0.105 + 0.0944。
+        self.declare_parameter('tcp_offset', 0.1994)
         self.declare_parameter('open_angle', -0.90)
         # 物体中段只有 6 cm 宽，要夹到它必须把爪合过 -0.30（关节上限 0.110）
         self.declare_parameter('close_min_angle', 0.05)
@@ -179,6 +188,7 @@ class GraspDemo(Node):
         self.azimuth = math.radians(self.get_parameter('approach_azimuth_deg').value)
         self.insert_depth = self.get_parameter('insert_depth').value
         self.backoff = self.get_parameter('pre_grasp_backoff').value
+        self.pre_grasp_clearance = self.get_parameter('pre_grasp_clearance').value
         self.lift_height = self.get_parameter('lift_height').value
         self.tcp_offset = self.get_parameter('tcp_offset').value
         self.open_angle = self.get_parameter('open_angle').value
@@ -337,7 +347,7 @@ class GraspDemo(Node):
         err_p = math.sqrt(sum((got.p[i] - pos[i]) ** 2 for i in range(3)))
         rot_err = (got.M.Inverse() * frame.M)
         ang = math.acos(max(-1.0, min(1.0, (rot_err[0, 0] + rot_err[1, 1] + rot_err[2, 2] - 1) / 2)))
-        for i, (name, _, _, (lo, hi)) in enumerate(ARM_JOINTS):
+        for i, (name, _, _, _, (lo, hi)) in enumerate(ARM_JOINTS):
             if q[i] < lo - 1e-6 or q[i] > hi + 1e-6:
                 if not quiet:
                     self.get_logger().error(
@@ -362,7 +372,7 @@ class GraspDemo(Node):
         rng = random.Random(20261116)
         best = None
         for _ in range(tries):
-            seed = [rng.uniform(lo, hi) for _, _, _, (lo, hi) in ARM_JOINTS]
+            seed = [rng.uniform(lo, hi) for _, _, _, _, (lo, hi) in ARM_JOINTS]
             q = self.solve_ik(position, rotation, seed, quiet=True)
             if q is None:
                 continue
@@ -557,9 +567,10 @@ class GraspDemo(Node):
             self.get_logger().warn(f'{tag}: 轨迹目标被拒绝')
             return False
         result_fut = handle.get_result_async()
-        # 夹住物体时仿真会变慢（网格接触），超时留足余量
+        # 夹住物体时仿真会变慢（网格接触 + GUI 渲染），轨迹时长按仿真时间
+        # 算、这里按墙钟等，必须留足倍率。实测无 GUI 时约 0.4~0.5 倍实时。
         rclpy.spin_until_future_complete(
-            self, result_fut, timeout_sec=4.0 * float(points[-1][0]) + 5.0)
+            self, result_fut, timeout_sec=10.0 * float(points[-1][0]) + 10.0)
         if result_fut.result() is None:
             self.get_logger().warn(f'{tag}: 轨迹执行超时')
             return False
@@ -713,11 +724,22 @@ class GraspDemo(Node):
                    tcp_grasp[2])
         tcp_lift = (tcp_grasp[0], tcp_grasp[1], tcp_grasp[2] + self.lift_height)
 
-        # 标称解作为 IK 种子（与离线验证的同一分支）
-        seed = [-1.265, -0.494, -0.483, -0.454, -0.394, 1.057]
-        q_grasp = self.solve_ik(tcp_grasp, rot, seed)
-        q_pre = self.solve_ik(tcp_pre, rot, seed)
-        q_lift = self.solve_ik(tcp_lift, rot, seed)
+        # 新版机械臂的零位作为 IK 种子。不过零位附近 LMA 会收敛到
+        # joint3 超限的分支，所以先搜索一个合法分支，再以它为种子解
+        # 预抓取/抬升，保证三个点落在同一条解分支上。
+        seed = list(NOMINAL_SEED)
+        q_grasp = self.solve_ik_search(tcp_grasp, rot, seed)
+        if q_grasp is None:
+            self.get_logger().error(
+                '抓取位 IK 无合法解（所有分支都超出关节限位）')
+            return False
+        q_pre = self.solve_ik_search(tcp_pre, rot, q_grasp)
+        q_lift = self.solve_ik_search(tcp_lift, rot, q_grasp)
+        # 预抓取点上方一个安全高度，先到这里再竖直下降，避免从零位直接
+        # 插值到预抓取位时手臂扫过物体/台面（新臂比旧臂长，原路径会撞）。
+        tcp_pre_high = (tcp_pre[0], tcp_pre[1],
+                        tcp_pre[2] + self.pre_grasp_clearance)
+        q_pre_high = self.solve_ik_search(tcp_pre_high, rot, q_grasp)
         if q_grasp is None or q_pre is None or q_lift is None:
             return False
         self.get_logger().info(f'抓取 TCP: {tuple(round(v, 3) for v in tcp_grasp)}')
@@ -730,11 +752,22 @@ class GraspDemo(Node):
         self.send_gripper_goal(self.open_angle, 2.0)
         self.wait_settle(0.5)
 
-        # 2. 到预抓取位
-        self.get_logger().info('[2/7] 手臂移动到预抓取位')
+        # 2. 到预抓取位：先从上方接近，再竖直下降
+        if q_pre_high is not None:
+            self.get_logger().info(
+                f'[2/7] 手臂先到预抓取点上方 z={tcp_pre_high[2]:.3f}')
+            if not self.send_arm_goal(q_pre_high, self.move_duration):
+                self.get_logger().error('预抓取上方运动失败')
+                return False
+            self.wait_tcp(tcp_pre_high, 0.02, 8.0)
+            self.get_logger().info('[2.5/7] 竖直下降到预抓取位')
+        else:
+            self.get_logger().warn(
+                '    预抓取上方 IK 无解，直接从当前位置去预抓取位')
         if not self.send_arm_goal(q_pre, self.move_duration):
             self.get_logger().error('预抓取位运动失败')
             return False
+        self.wait_tcp(tcp_pre, 0.02, 8.0)
         self.wait_settle()
 
         # 3. 水平插入（笛卡尔直线，工具姿态全程不变）
@@ -1037,7 +1070,7 @@ class GraspDemo(Node):
             if attempt == 0:
                 candidate = self.solve_ik_search(p_far, R_insert, q_start)
             else:
-                seed = [rng.uniform(lo, hi) for _, _, _, (lo, hi) in ARM_JOINTS]
+                seed = [rng.uniform(lo, hi) for _, _, _, _, (lo, hi) in ARM_JOINTS]
                 candidate = self.solve_ik(p_far, R_insert, seed, quiet=True)
             if candidate is None:
                 continue
@@ -1118,9 +1151,14 @@ class GraspDemo(Node):
             self.send_arm_goal(q_cmd, 2.0)
             self.wait_tcp(p_far, 0.01, 8.0)
         if not aligned:
+            # 注意：判定条件还有一条“口部必须高于柱顶 20 mm”。之前这里只报
+            # 横向/偏角，物体已经被别的实例插到柱上（口部 -100 mm）时，
+            # 日志会写成“横向/偏角超限”，看起来像 URDF/IK 问题，实际不是。
             self.get_logger().error(
-                f'❌ 对准失败（横向 >{lat_tol * 1000:.0f} mm 或口部偏角 '
-                f'>{math.degrees(ang_tol):.0f}°），直插会撞立柱，中止')
+                f'❌ 对准失败（横向 {lat_err * 1000:.1f} mm / 容差 '
+                f'{lat_tol * 1000:.0f} mm，口部偏角 {math.degrees(ang_err):.1f}° / '
+                f'容差 {math.degrees(ang_tol):.1f}°，口部离柱顶 '
+                f'{mouth_clear * 1000:.0f} mm / 需 ≥20 mm），直插会撞立柱，中止')
             return False
 
         # ---- 4. 沿立柱轴线走笛卡尔直线直插（姿态全程不变）

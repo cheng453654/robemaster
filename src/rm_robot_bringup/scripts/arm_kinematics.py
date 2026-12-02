@@ -13,14 +13,15 @@ import PyKDL as kdl
 
 # ---------------------------------------------------------------------------
 # 机械臂运动学参数（与 rm_robot_description/urdf/arm.urdf.xacro 一致）
-# name, xyz, rpy, (lower, upper)
+# name, xyz, rpy, axis, (lower, upper)
+# 新版 6 轴 URDF 的 origin rpy 都是 0，关节轴由 axis 字段给出。
 ARM_JOINTS = [
-    ('joint1', (-1.04e-9, 0.0, 0.03025), (-3.1415927, 0.0, 0.0), (-3.14, 3.14)),
-    ('joint2', (0.0, -0.056875, -0.066), (1.5707963, 0.0, 0.0), (-2.5, 0.501)),
-    ('joint3', (0.3459411, -0.21059383, -0.0089373712), (0.0, 0.0, 0.0), (-0.586, 2.0)),
-    ('joint4', (-0.2766322, -0.15610986, -0.019847962), (-1.5707963, 0.0, 1.8721293), (-3.14, 3.14)),
-    ('joint5', (-0.055390961, -0.086889823, 0.12405), (1.5707963, 1.3191471, 2.5449477), (-0.90, 2.2)),
-    ('joint6', (-0.025148639, 0.030004474, 0.103), (-1.5707963, 0.21719743, 0.69758178), (-3.14, 3.14)),
+    ('joint1', (0.0, 0.0, 0.0143), (0.0, 0.0, 0.0), (0.0, 0.0, -1.0), (-3.14, 3.14)),
+    ('joint2', (0.0, -0.00744571, 0.1192), (0.0, 0.0, 0.0), (0.0, -1.0, 0.0), (-1.62, 1.62)),
+    ('joint3', (0.0, -0.00475, 0.425), (0.0, 0.0, 0.0), (0.0, -1.0, 0.0), (-3.1, 0.69)),
+    ('joint4', (-0.071, -0.01667929, 0.3138), (0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (-3.14, 3.14)),
+    ('joint5', (0.0, -0.0942, 0.11475), (0.0, 0.0, 0.0), (0.0, 1.0, 0.0), (-1.87, 1.85)),
+    ('joint6', (0.0, 0.0942, -0.01285), (0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (-3.14, 3.14)),
 ]
 
 ARM_JOINT_NAMES = [j[0] for j in ARM_JOINTS]
@@ -30,14 +31,16 @@ GRIPPER_JOINT_NAMES = ['gripper_joint1', 'gripper_joint2']
 # gripper_joint2 在 Gazebo 里不是 mimic，必须每帧都给相反数。
 GRIPPER_LIMITS = (-1.163, 0.110)
 
-# TCP（两指中点）到 gripper_plate 的距离
-TCP_OFFSET = 0.105
+# TCP（两指中点）到 gripper_plate 坐标系原点的距离。
+# gripper_base_link 现在安装在 plate 顶面（mount z = gripper_lift + 0.0599
+# = 0.0944 m），所以原 0.105 加上这段安装高度。
+TCP_OFFSET = 0.1994
 
 # 工具坐标系里夹爪闭合轴（由夹爪几何量得，未归一化）
 CLOSE_TOOL = (0.506, 0.863, 0.0)
 
-# 演示里用的标称抓取解，也是 IK 的备用种子（保证落在同一分支）
-NOMINAL_SEED = [-1.265, -0.494, -0.483, -0.454, -0.394, 1.057]
+# 新版机械臂的零位（6 个关节全 0），作为 IK 的备用种子
+NOMINAL_SEED = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
 
 def rpy_to_matrix(r, p, y):
@@ -55,16 +58,18 @@ def build_chain(tcp_offset=TCP_OFFSET):
     """按 URDF 语义构建 KDL 链，末端再加一段 TCP（指尖中点）。
 
     对每个关节：
-      child = parent * T(origin) * R(rpy) * Rz(q)
+      child = parent * T(origin) * R(rpy) * R(axis, q)
     KDL Segment 的位姿是 T(o) * R(axis_world, q) * T(-o) * f_tip，
-    所以取 o = origin、axis_world = R(rpy)*z、f_tip = Frame(R(rpy), origin)。
+    所以取 o = origin、axis_world = R(rpy)*axis、
+    f_tip = Frame(R(rpy), origin)。
     """
     chain = kdl.Chain()
-    for name, xyz, rpy, _ in ARM_JOINTS:
+    for name, xyz, rpy, axis, _ in ARM_JOINTS:
         rot = rpy_to_matrix(*rpy)
-        axis = [rot[i][2] for i in range(3)]
+        axis_world = mat_vec(rot, axis)
         kdl_rot = kdl.Rotation(*[rot[i][j] for i in range(3) for j in range(3)])
-        joint = kdl.Joint(name, kdl.Vector(*xyz), kdl.Vector(*axis), kdl.Joint.RotAxis)
+        joint = kdl.Joint(
+            name, kdl.Vector(*xyz), kdl.Vector(*axis_world), kdl.Joint.RotAxis)
         chain.addSegment(kdl.Segment(joint, kdl.Frame(kdl_rot, kdl.Vector(*xyz))))
     chain.addSegment(kdl.Segment(
         kdl.Joint('tcp', kdl.Joint.Fixed), kdl.Frame(kdl.Vector(0, 0, tcp_offset))))

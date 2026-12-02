@@ -125,7 +125,13 @@ def generate_launch_description():
             executable='spawner',
             name=f'spawner_{controller}',
             output='screen',
-            arguments=[controller, '--controller-manager', '/controller_manager'],
+            # GUI 模式下 controller_manager 被 Gazebo 启动/加载拖慢，
+            # spawner 默认 10 s 的服务调用超时不够；放宽到 30 s。
+            arguments=[
+                controller, '--controller-manager', '/controller_manager',
+                '--controller-manager-timeout', '60.0',
+                '--service-call-timeout', '30.0',
+            ],
         )
 
     load_jsb = spawner('joint_state_broadcaster')
@@ -136,7 +142,12 @@ def generate_launch_description():
     after_spawn = RegisterEventHandler(
         OnProcessExit(target_action=spawn_entity, on_exit=[load_jsb]))
     after_jsb = RegisterEventHandler(
-        OnProcessExit(target_action=load_jsb, on_exit=[load_arm, load_gripper]))
+        OnProcessExit(target_action=load_jsb, on_exit=[load_arm]))
+    # arm_controller 和 gripper_controller 不能同时拉：GUI 模式下 Gazebo/
+    # controller_manager 启动慢，两个 spawner 同时调 list_controllers 时
+    # 后一个会 10 s 超时，三次后直接退出。等 arm 加载完再拉 gripper。
+    after_arm = RegisterEventHandler(
+        OnProcessExit(target_action=load_arm, on_exit=[load_gripper]))
 
     # RViz：默认打开，机器人模型从 /robot_description 话题读，TF 由
     # robot_state_publisher 发布。use_sim_time 必须开，否则 RViz 用系统
@@ -172,5 +183,6 @@ def generate_launch_description():
         spawn_entity,
         after_spawn,
         after_jsb,
+        after_arm,
         rviz,
     ])

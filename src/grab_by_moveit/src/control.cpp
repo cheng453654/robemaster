@@ -3,6 +3,7 @@
 #include <future>
 
 #include <control_msgs/action/gripper_command.hpp>
+#include <geometry_msgs/msg/pose_stamped.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
 
 class Armplanner : public rclcpp::Node {
@@ -15,6 +16,8 @@ class Armplanner : public rclcpp::Node {
         // 声明参数
         this->get_parameter_or<bool>("debug", debug, false);
         this->get_parameter_or<double>("approach_distance", approach_distance, 0.1); // 抓取前的预备距离
+        // 视觉插入位姿的保鲜时间：超过这个时间没有新消息就拒绝 INSERT
+        this->get_parameter_or<double>("vision_timeout", vision_timeout, 2.0);
         // 目标圆柱的位姿，实际上应该由图像识别的话题订阅得到
         this->get_parameter_or<double>("target_x", target_x, 0.5);
         this->get_parameter_or<double>("target_y", target_y, 0.0);
@@ -24,6 +27,16 @@ class Armplanner : public rclcpp::Node {
         this->get_parameter_or<double>("target_yaw", target_yaw, 0.0);
         RCLCPP_INFO(this->get_logger(), "Parameters: target_x=%.2f, target_y=%.2f, target_z=%.2f, target_roll=%.2f, target_pitch=%.2f, target_yaw=%.2f",
                     target_x, target_y, target_z, target_roll, target_pitch, target_yaw);
+        // 人工提前标定的固定抓取位姿（GRASP=112 使用）。未配置时兼容旧参数。
+        this->get_parameter_or<double>("grasp_x", grasp_x, target_x);
+        this->get_parameter_or<double>("grasp_y", grasp_y, target_y);
+        this->get_parameter_or<double>("grasp_z", grasp_z, target_z);
+        this->get_parameter_or<double>("grasp_roll", grasp_roll, target_roll);
+        this->get_parameter_or<double>("grasp_pitch", grasp_pitch, target_pitch);
+        this->get_parameter_or<double>("grasp_yaw", grasp_yaw, target_yaw);
+        RCLCPP_INFO(this->get_logger(),
+            "Grasp pose: x=%.3f y=%.3f z=%.3f rpy=(%.3f, %.3f, %.3f)",
+            grasp_x, grasp_y, grasp_z, grasp_roll, grasp_pitch, grasp_yaw);
         // 第一个旋转中心(相对spike)
         this->get_parameter_or<double>("center1_x", center1_x, 0.0);
         this->get_parameter_or<double>("center1_y", center1_y, 0.110);
@@ -63,6 +76,9 @@ class Armplanner : public rclcpp::Node {
 
         // 组装位姿变量
         target_pose = setpose(target_x, target_y, target_z, target_roll, target_pitch, target_yaw);
+        // 人工设定的固定抓取位姿；INSERT 只覆盖 target_pose，不会改这里
+        grasp_pose_fixed = setpose(grasp_x, grasp_y, grasp_z,
+                                   grasp_roll, grasp_pitch, grasp_yaw);
         link6_to_spike_pose_left = setpose(spike_x_1, spike_y_1, spike_z_1, spike_roll_1, spike_pitch_1, spike_yaw_1);
         link6_to_spike_pose_right = setpose(spike_x_2, spike_y_2, spike_z_2, spike_roll_2, spike_pitch_2, spike_yaw_2);
         spike_to_center1_pose = setpose(center1_x, center1_y, center1_z, 0.0, 0.0, 0.0);
@@ -99,14 +115,37 @@ class Armplanner : public rclcpp::Node {
         using moveit::planning_interface::MoveGroupInterface;
         // 创建 MoveIt MoveGroup 消息接口
         arm_ = std::make_shared<moveit::planning_interface::MoveGroupInterface>(std::shared_ptr<rclcpp::Node>(this, [](auto*){}), "arm");
-        arm_->setMaxVelocityScalingFactor(1.0);
-        arm_->setMaxAccelerationScalingFactor(1.0);
+        // 实机首次调试建议低速；确认动作正确后再逐步提高。
+        double max_vel = 0.3, max_acc = 0.3;
+        this->get_parameter_or<double>("max_velocity_scaling", max_vel, 0.3);
+        this->get_parameter_or<double>("max_acceleration_scaling", max_acc, 0.3);
+        arm_->setMaxVelocityScalingFactor(max_vel);
+        arm_->setMaxAccelerationScalingFactor(max_acc);
+        RCLCPP_INFO(this->get_logger(),
+            "MoveIt 速度/加速度缩放：%.2f / %.2f", max_vel, max_acc);
 
         // 初始化订阅者，订阅图像识别节点发布的pose信息
-        pose_subscribe_ = this->create_subscription<geometry_msgs::msg::Pose>("/target_pose", 10, 
+        pose_subscribe_ = this->create_subscription<geometry_msgs::msg::Pose>("/target_pose", 10,
             [this](geometry_msgs::msg::Pose::SharedPtr msg)
             {
                 latest_msg_ = *msg;
+                last_target_time_ = this->now();
+                have_target_pose_ = true;
+            });
+
+        // 新视觉桥接（vision_to_moveit.py）输出的是 base_link 下的
+        // PoseStamped，话题 /vision/target_pose；旧检测节点直接发 Pose
+        // 到 /target_pose。两个都收，INSERT 用最新一帧。
+        std::string vision_pose_topic = "/vision/target_pose";
+        this->get_parameter_or<std::string>(
+            "vision_pose_topic", vision_pose_topic, vision_pose_topic);
+        vision_pose_subscribe_ = this->create_subscription<geometry_msgs::msg::PoseStamped>(
+            vision_pose_topic, 10,
+            [this](geometry_msgs::msg::PoseStamped::SharedPtr msg)
+            {
+                latest_msg_ = msg->pose;
+                last_target_time_ = this->now();
+                have_target_pose_ = true;
             });
 
     }
@@ -150,7 +189,11 @@ class Armplanner : public rclcpp::Node {
     std::shared_ptr<moveit::planning_interface::MoveGroupInterface> arm_;
     std::mutex moveit_mutex_;
     rclcpp::Subscription<geometry_msgs::msg::Pose>::SharedPtr pose_subscribe_;
+    rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr vision_pose_subscribe_;
     geometry_msgs::msg::Pose latest_msg_;
+    bool have_target_pose_ = false;
+    rclcpp::Time last_target_time_;
+    double vision_timeout = 2.0;
     // ROS 执行器
     std::shared_ptr<tf2_ros::Buffer> buffer_;
     std::shared_ptr<tf2_ros::TransformListener> listener_;
@@ -161,14 +204,16 @@ class Armplanner : public rclcpp::Node {
     // 参数声明
     bool debug; // 调试模式
     double approach_distance; // 放置前的预备距离
-    double target_x, target_y, target_z, target_roll, target_pitch, target_yaw; // 目标圆柱
+    double target_x, target_y, target_z, target_roll, target_pitch, target_yaw; // 视觉/旧流程目标
+    double grasp_x, grasp_y, grasp_z, grasp_roll, grasp_pitch, grasp_yaw;       // 固定抓取位姿
     bool HoleOnRight = true; // 孔在左侧还是右侧
     double spike_x_1, spike_y_1, spike_z_1, spike_roll_1, spike_pitch_1, spike_yaw_1; // 能量核心相对link6的位姿
     double spike_x_2, spike_y_2, spike_z_2, spike_roll_2, spike_pitch_2, spike_yaw_2; // 能量核心相对link6的位姿
     double center1_x, center1_y, center1_z, axis1_x, axis1_y, axis1_z, rotation1_angle; // 第一次旋转(相对spike)
     double center2_x, center2_y, center2_z, axis2_x, axis2_y, axis2_z, rotation2_angle; // 第二次旋转(相对spike)
     // 参数传入的变量
-    geometry_msgs::msg::Pose target_pose,            // 目标圆柱位姿
+    geometry_msgs::msg::Pose target_pose,            // 插入目标（视觉或参数）
+                             grasp_pose_fixed,       // 人工设定的固定抓取位姿
                              link6_to_spike_pose,    // spike相对link6的位姿
                              link6_to_spike_pose_left,    // spike相对link6的位姿
                              link6_to_spike_pose_right,    // spike相对link6的位姿
@@ -402,6 +447,75 @@ class Armplanner : public rclcpp::Node {
         return true;
 
        }  */
+    /*
+    @brief: 简单地把 arm 规划到给定 link6 位姿；用于固定抓取位姿
+    */
+    bool move_to_pose(const geometry_msgs::msg::Pose& pose, const std::string& tag){
+        std::lock_guard<std::mutex> lock(moveit_mutex_);
+        arm_->setStartStateToCurrentState();
+        arm_->setPoseTarget(pose);
+        auto [success, plan] = make_plan();
+        if(!success){
+            RCLCPP_ERROR(this->get_logger(), "%s: MoveIt 规划失败", tag.c_str());
+            return false;
+        }
+        arm_->execute(plan);
+        RCLCPP_INFO(this->get_logger(), "%s: 已到达目标位姿", tag.c_str());
+        return true;
+    }
+
+    /*
+    @brief: 抓取目标。位姿来自 params.yaml 的 target_*，人工提前设定，运行中不变。
+    */
+    bool grasp_fixed(geometry_msgs::msg::Pose& feedback_pose){
+        feedback_pose = grasp_pose_fixed;
+        // 先张开夹爪，再移动到抓取位，避免夹着空气/上次残留物去抓
+        if(!set_gripper(0.0)){
+            RCLCPP_ERROR(this->get_logger(), "固定抓取：夹爪张开失败");
+            return false;
+        }
+        if(!move_to_pose(grasp_pose_fixed, "固定抓取")){
+            return false;
+        }
+        return set_gripper(1.0);
+    }
+
+    /*
+    @brief: 插入目标。位姿来自 /target_pose 最新一帧视觉结果；
+            用 link6_to_spike_pose 换算成 link6 的规划位姿，先到上方再直插，
+            最后松开夹爪。
+    */
+    bool insert_vision(geometry_msgs::msg::Pose& feedback_pose){
+        if(!have_target_pose_){
+            RCLCPP_ERROR(this->get_logger(), "插入失败：还没收到 /target_pose 视觉位姿");
+            return false;
+        }
+        double age = (this->now() - last_target_time_).seconds();
+        if(age > vision_timeout){
+            RCLCPP_ERROR(this->get_logger(),
+                "插入失败：/target_pose 已过期 %.2f s（阈值 %.2f s）",
+                age, vision_timeout);
+            return false;
+        }
+
+        target_pose = latest_msg_;
+        RCLCPP_INFO(this->get_logger(),
+            "使用视觉插入位姿：pos=(%.4f, %.4f, %.4f)，age=%.2f s",
+            target_pose.position.x, target_pose.position.y,
+            target_pose.position.z, age);
+
+        // step0: 沿 z 抬到目标上方；step1: 沿笛卡尔直线插到目标位姿
+        if(!step0(feedback_pose)){
+            RCLCPP_ERROR(this->get_logger(), "插入失败：接近目标上方失败");
+            return false;
+        }
+        if(!step1(feedback_pose)){
+            RCLCPP_ERROR(this->get_logger(), "插入失败：直线插入轨迹不完整");
+            return false;
+        }
+        return set_gripper(0.0);
+    }
+
     // 服务端函数
     void execute(const std::shared_ptr<GoalHandleControl> goal_handle){
         auto goal = goal_handle->get_goal();
@@ -455,6 +569,14 @@ class Armplanner : public rclcpp::Node {
                 break;
             case Control::Goal::RELEASE:
                 result->global_success = set_gripper(0.0);
+                goal_handle->succeed(result);
+                break;
+            case Control::Goal::GRASP:
+                result->global_success = grasp_fixed(feedback_pose);
+                goal_handle->succeed(result);
+                break;
+            case Control::Goal::INSERT:
+                result->global_success = insert_vision(feedback_pose);
                 goal_handle->succeed(result);
                 break;
             case 108: // 切换能量单元方向

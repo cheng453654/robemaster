@@ -11,6 +11,10 @@ int32 HOLEONLEFT=101
 int32 CHECK_ORIENTATION=108
 int32 GRIP=110
 int32 RELEASE=111
+# 抓取：使用 params.yaml 里人工设定好的 target_* 固定位姿，然后夹紧
+int32 GRASP=112
+# 插入：使用 /target_pose 最新视觉位姿（经 link6_to_spike_pose 换算），插到底后松开
+int32 INSERT=113
 
 int32 command
 int32 hole

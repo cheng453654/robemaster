@@ -34,22 +34,15 @@
         <mesh filename="package://rm_robot_description/meshes/part_009_-_-1.stl" scale="0.001 0.001 0.001" />
       </geometry>
     </visual>
+    <!-- 夹爪本体只和台面/工装可能接触，不需要精确外形。原来的
+         part_001 电机网格单个就 6 万面，直接做碰撞体非常拖仿真；
+         这里用包住本体（包围盒 57 x 74 x 94 mm）的圆柱代替。
+         真正接触目标的是下面 gripper_link1/2 的两个指头，它们的
+         碰撞网格保持不变。 -->
     <collision>
-      <origin xyz="-0.0020551205 -1.0285 -0.022307251" rpy="-1.5707963 0 0" />
+      <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://rm_robot_description/meshes/part_001_DM-J4310P-2EC-V1.1.stl" scale="0.001 0.001 0.001" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin xyz="-0.0020551205 -1.0285 -0.022307251" rpy="-1.5707963 0 0" />
-      <geometry>
-        <mesh filename="package://rm_robot_description/meshes/part_002_-_-1.stl" scale="0.001 0.001 0.001" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin xyz="-0.0020551205 -1.0285 -0.022307251" rpy="-1.5707963 0 0" />
-      <geometry>
-        <mesh filename="package://rm_robot_description/meshes/part_009_-_-1.stl" scale="0.001 0.001 0.001" />
+        <cylinder radius="0.0372" length="0.0938" />
       </geometry>
     </collision>
   </link>

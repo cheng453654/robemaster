@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""手动控制：Gazebo + 控制器 + RViz + 任务服务 + 图形面板。
+"""手动控制：Gazebo + 控制器 + 任务服务 + 图形面板（RViz 默认关）。
 
   ros2 launch rm_robot_bringup manual_control.launch.py
   # 无 Gazebo 界面：
@@ -33,9 +33,19 @@ def generate_launch_description():
         default_value=f'-r -v 4 {world_file}',
         description='传给 Gazebo Sim 的参数（加 -s 可 headless）')
 
+    # Gazebo GUI 和 RViz 会各渲染一遍高精度机械臂模型，两个都开时 GUI 明显
+    # 变卡。手动控制面板本身不依赖 RViz，默认关掉；需要看 TF/模型时传
+    # rviz:=true。
+    rviz_arg = DeclareLaunchArgument(
+        'rviz', default_value='false',
+        description='是否同时启动 RViz（默认关，减少渲染卡顿）')
+
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(gazebo_launch),
-        launch_arguments={'gz_args': LaunchConfiguration('gz_args')}.items(),
+        launch_arguments={
+            'gz_args': LaunchConfiguration('gz_args'),
+            'rviz': LaunchConfiguration('rviz'),
+        }.items(),
     )
 
     # 机械臂速度倍率：1.0 是调好的原始速度，0.5 减半，2.0 加倍。
@@ -66,4 +76,5 @@ def generate_launch_description():
         additional_env={'GTK_PATH': ''},
     )
 
-    return LaunchDescription([gz_args, speed_scale, gazebo, task_server, gui])
+    return LaunchDescription([
+        gz_args, speed_scale, rviz_arg, gazebo, task_server, gui])
