@@ -16,32 +16,26 @@
 
 
 /*
-todo:
-创建/serial_driver节点，订阅/cmd_gimbal话题，发布/receive_data话题
-/cmd_gimbal话题回调函数中将数据打包为串口数据储存到变量中
-使用定时器回调函数定时发送串口数据，延时为5ms
-使用定时器回调函数定时接收串口数据，延时为5ms，将接收到的数据发布到/receive_data话题中
+engineer_serial_driver：ROS 2 话题与串口二进制协议之间的双向桥。
 
-话题使用自定义消息，消息格式为：
-std_msgs/Header 
-bool mode # 0-不使用视觉 1-使用视觉
-float32 joint1
-float32 joint2
-float32 joint3
-float32 joint4
-float32 joint5
-float32 joint6
-bool effort # 0-松开 1-夹住
-short v_x
-short v_y
+订阅 /cmd_gimbal，把关节命令打包后发到串口；
+接收串口状态帧，解析后发布 /state_gimbal。
 
-串口发送和接收使用rm官方通讯协议，发送数据格式为：
-uint8_t header = 0x5A -- 1 byte
-cmd_id = 0x03 0x02 -- 2 bytes
+当前串口帧格式（固定 34 字节，多字节字段小端）：
 
-data -- 
+  偏移  长度  内容
+  0     1     SOF = 0xA5
+  1     2     data_length = 26（flags 2B + q[6] 24B）
+  3     1     CRC8（覆盖字节 0..2；SHT75/poly 0x31/init 0x00）
+  4     2     cmd_id（下行 0x0401：上位机->机械臂；
+                      上行 0x0402：机械臂->上位机）
+  6     2     flags（bit0：夹爪状态 0=张开 1=夹紧；
+                     其余位保留填 0）
+  8     24    float q[6]（6 轴 URDF 关节角，单位 rad）
+  32    2     CRC16（覆盖字节 0..31；poly 0xA001/init 0xFFFF/小端）
 
-frame_tail: crc16 -- 2 bytes
+  总长 = 8 字节开销 + 26 字节有效载荷 = 34 字节。
+  多字节整数和 float 均为小端；CRC16 也是小端（低字节在前）。
 */
 
 
@@ -50,10 +44,12 @@ namespace engineer_serial_driver
 
 using Packet = std::vector<uint8_t>;
 
-struct Data { //向电控发送的数据包
-    bool mode=0;
-    bool effort=0;
-    float joint1=-1;
+struct Data {
+    // 当前串口协议只使用 effort（夹爪状态）和 joint1..6。
+    // mode / v_x / v_y 保留给 ROS 消息兼容，不进入新的串口帧。
+    bool mode=0;     // 兼容字段，新协议不使用
+    bool effort=0;   // 映射到 flags.bit0：0=张开，1=夹紧
+    float joint1=0;
     float joint2=0;
     float joint3=0;
     float joint4=0;
@@ -75,8 +71,8 @@ private:
     std::mutex send_data_mutex_, receive_data_mutex_;  // 保护发送数据的互斥锁
     std::unique_ptr<drivers::serial_driver::SerialPortConfig> device_config_;
     bool debug_;
-    int payload_length_=33; // 信息数据流长度，不包括帧头、校验和帧尾
-    int overhead_length_=6; // 帧头、控制符、校验和帧尾长度
+    int payload_length_=26; // 有效载荷：flags 2B + q[6] 24B
+    int overhead_length_=8; // SOF 1 + data_length 2 + CRC8 1 + cmd_id 2 + CRC16 2
     int serial_delay_; // 串口发送延时，单位ms
     Data send_data_, receive_data_;
     std::string device_name_; // 参数：串口设备名称
@@ -99,13 +95,18 @@ private:
 
 };
 
-// 串口数据打包工具类--大端字节序
+// 串口数据打包工具类。
+// 新协议按固件使用小端；_be 系列保留给旧代码/兼容，不再使用。
 class PacketSerializer {
 public:
     static void write_u8_be(std::vector<uint8_t>& buf, uint8_t v);
     static void write_u16_be(std::vector<uint8_t>& buf, uint16_t v);
     static void write_u32_be(std::vector<uint8_t>& buf, uint32_t v);
     static void write_float_be(std::vector<uint8_t>& buf, float v);
+
+    static void write_u16_le(std::vector<uint8_t>& buf, uint16_t v);
+    static void write_u32_le(std::vector<uint8_t>& buf, uint32_t v);
+    static void write_float_le(std::vector<uint8_t>& buf, float v);
 };
 
 

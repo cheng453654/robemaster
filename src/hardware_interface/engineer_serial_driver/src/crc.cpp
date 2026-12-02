@@ -5,10 +5,41 @@
 
 #include <cstdint>
 
+namespace crc8 {
+    // 与桌面 crc8.c 一致：SHT75 表，初值 0x00，poly 0x31（非反射、MSB 先出）
+    constexpr uint8_t CRC8_INIT = 0x00;
+    constexpr uint8_t CRC8_POLY = 0x31;
+
+uint8_t Get_CRC8_Check_Sum(
+        const uint8_t *pchMessage, uint32_t dwLength, uint8_t ucCRC8) {
+    if (pchMessage == nullptr) return CRC8_INIT;
+
+    while (dwLength--) {
+        ucCRC8 ^= *pchMessage++;
+        for (int i = 0; i < 8; ++i) {
+            ucCRC8 = (ucCRC8 & 0x80)
+                     ? static_cast<uint8_t>((ucCRC8 << 1) ^ CRC8_POLY)
+                     : static_cast<uint8_t>(ucCRC8 << 1);
+        }
+    }
+    return ucCRC8;
+}
+
+uint32_t Verify_CRC8_Check_Sum(const uint8_t *pchMessage, uint32_t dwLength) {
+    if ((pchMessage == nullptr) || (dwLength < 1)) return false;
+
+    uint8_t expected = Get_CRC8_Check_Sum(pchMessage, dwLength - 1, CRC8_INIT);
+    return expected == pchMessage[dwLength - 1];
+}
+
+}  // namespace crc8
+
 namespace crc16 {
     constexpr uint16_t
     CRC16_INIT = 0xFFFF;
 
+    // 旧 CCITT 查表；当前协议改用固件的 poly=0xA001 位运算实现，
+    // 这张表保留仅为兼容旧代码，不再参与计算。
     constexpr uint16_t
     W_CRC_TABLE[256] = {
     0x0000, 0x1189, 0x2312, 0x329b, 0x4624, 0x57ad, 0x6536, 0x74bf, 0x8c48, 0x9dc1, 0xaf5a, 0xbed3,
@@ -36,60 +67,55 @@ namespace crc16 {
 };
 
 /**
-  * @brief CRC16计算函数
-  * @param[in] pchMessage : 待校验数据,
-  * @param[in] dwLength : 流长度 = 数据 + 校验和
-  * @param[in] wCRC : CRC16初始值(默认 : 0xFFFF)
-  * @return : CRC16校验和
+  * @brief CRC16 计算（与桌面 crc16.c 一致：poly=0xA001 反射，init=0xFFFF）
+  * @param[in] pchMessage : 待校验数据
+  * @param[in] dwLength : 数据长度（不含校验和）
+  * @param[in] wCRC : CRC16 初始值（默认 0xFFFF）
+  * @return : CRC16 校验和
   */
 uint16_t Get_CRC16_Check_Sum(const uint8_t *pchMessage, uint32_t dwLength, uint16_t wCRC) {
-    uint8_t ch_data;
-
     if (pchMessage == nullptr) return 0xFFFF;
     while (dwLength--) {
-        ch_data = *pchMessage++;
-        (wCRC) =
-                ((uint16_t)(wCRC) >> 8) ^ W_CRC_TABLE[((uint16_t)(wCRC) ^ (uint16_t)(ch_data)) & 0x00ff];
+        wCRC ^= static_cast<uint16_t>(*pchMessage++);
+        for (int i = 0; i < 8; ++i) {
+            wCRC = (wCRC & 0x0001)
+                   ? static_cast<uint16_t>((wCRC >> 1) ^ 0xA001)
+                   : static_cast<uint16_t>(wCRC >> 1);
+        }
     }
-
     return wCRC;
 }
 
 /**
-  * @brief CRC16校验函数
-  * @param[in] pchMessage : 待校验数据,
-  * @param[in] dwLength : 流长度 = 数据 + 校验和
-  * @return : 真 或 假 (CRC校验结果)
-  * @note 改为大端序
+  * @brief CRC16 校验：最后两个字节为 CRC16，采用小端序（低字节在前）
+  * @param[in] pchMessage : 数据 + CRC16
+  * @param[in] dwLength : 总长度（包含最后 2 字节 CRC16）
+  * @return : 真 / 假
   */
 uint32_t Verify_CRC16_Check_Sum(const uint8_t *pchMessage, uint32_t dwLength) {
-    uint16_t w_expected = 0;
-
     if ((pchMessage == nullptr) || (dwLength <= 2)) return false;
 
-    w_expected = Get_CRC16_Check_Sum(pchMessage, dwLength - 2, CRC16_INIT);
-    return (
-            ((w_expected >> 8) & 0xff) == pchMessage[dwLength - 2] &&
-            (w_expected & 0xff) == pchMessage[dwLength - 1]);
+    uint16_t w_expected =
+        Get_CRC16_Check_Sum(pchMessage, dwLength - 2, CRC16_INIT);
+    // 小端：低字节在前
+    return ((w_expected & 0xff) == pchMessage[dwLength - 2]) &&
+           (((w_expected >> 8) & 0xff) == pchMessage[dwLength - 1]);
 }
 
 /**
-  * @brief 将CRC16值追加到缓冲区末尾
-  * @param[in] pchMessage : 待校验数据,
-  * @param[in] dwLength : 流长度 = 数据 + 校验和
-  * @return 无
-  * @attention 确保pchMessage有足够的空间来存储CRC16校验和
-  * @note 将原本的小端序改为了大端序
+  * @brief 将 CRC16 追加到缓冲区末尾（小端序：低字节在前）
+  * @param[in] pchMessage : 缓冲区
+  * @param[in] dwLength : 总长度（包含最后 2 字节 CRC16）
+  * @note 调用前需保证最后两个字节已预留
   */
 void Append_CRC16_Check_Sum(uint8_t *pchMessage, uint32_t dwLength) {
-    uint16_t w_crc = 0;
-
     if ((pchMessage == nullptr) || (dwLength <= 2)) return;
 
-    w_crc = Get_CRC16_Check_Sum(reinterpret_cast<uint8_t *>(pchMessage), dwLength - 2, CRC16_INIT);
+    uint16_t w_crc =
+        Get_CRC16_Check_Sum(pchMessage, dwLength - 2, CRC16_INIT);
 
-    pchMessage[dwLength - 2] = (uint8_t)(w_crc >> 8 & 0x00ff);
-    pchMessage[dwLength - 1] = (uint8_t)((w_crc & 0x00ff));
+    pchMessage[dwLength - 2] = static_cast<uint8_t>(w_crc & 0x00ff);
+    pchMessage[dwLength - 1] = static_cast<uint8_t>((w_crc >> 8) & 0x00ff);
 }
 
 }  // namespace crc16
