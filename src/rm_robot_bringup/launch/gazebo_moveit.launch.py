@@ -120,7 +120,11 @@ def generate_launch_description():
         name='rviz2',
         output='screen',
         arguments=['-d', rviz_config],
-        parameters=[{'use_sim_time': ParameterValue(
+        # MotionPlanning 插件需要 robot_description / semantic / kinematics
+        # 才能生成可拖动的交互标记。只传 use_sim_time 时 RViz 会报
+        # "No active joints or end effectors found for group 'arm'"，
+        # 模型能显示但不能在 RViz 里拖动机器人。
+        parameters=[moveit_dict, {'use_sim_time': ParameterValue(
             moveit_use_sim_time, value_type=bool)}],
         additional_env={'GTK_PATH': ''},
         condition=IfCondition(use_rviz),

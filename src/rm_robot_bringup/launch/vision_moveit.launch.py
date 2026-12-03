@@ -302,7 +302,9 @@ def generate_launch_description():
         name="rviz2",
         output="screen",
         arguments=["-d", rviz_config],
-        parameters=[{"use_sim_time": ParameterValue(
+        # 同 gazebo_moveit：MotionPlanning 插件需要 kinematics/semantic，
+        # 否则能显示模型但交互标记不可拖动。
+        parameters=[moveit_dict, {"use_sim_time": ParameterValue(
             moveit_use_sim_time, value_type=bool)}],
         additional_env={"GTK_PATH": ""},
         condition=IfCondition(use_rviz),
