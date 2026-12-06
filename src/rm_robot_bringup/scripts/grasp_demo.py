@@ -45,8 +45,9 @@ import PyKDL as kdl
 # （arm_gui.py）共用同一份，改 URDF 时不用两个文件对着改。
 from arm_kinematics import (
     ARM_JOINTS, ARM_JOINT_NAMES, CLOSE_TOOL, GRIPPER_JOINT_NAMES,
-    NOMINAL_SEED, axis_angle_mat, build_chain, mat_axis_angle, mat_mul,
-    mat_t, mat_vec, quat_to_mat, tool_rotation, tool_rotation_align)
+    JOINT_SUM_LIMITS, NOMINAL_SEED, axis_angle_mat, build_chain,
+    joints_within_limits, mat_axis_angle, mat_mul, mat_t, mat_vec,
+    quat_to_mat, tool_rotation, tool_rotation_align)
 
 
 
@@ -352,6 +353,15 @@ class GraspDemo(Node):
                 if not quiet:
                     self.get_logger().error(
                         f'IK 结果超出 {name} 限位: {q[i]:.3f} not in [{lo}, {hi}]')
+                return None
+        # 固件联合限位（主要防 link3 射线向上）
+        for (a, b), (lo, hi) in JOINT_SUM_LIMITS.items():
+            s = q[a] + q[b]
+            if s < lo - 1e-6 or s > hi + 1e-6:
+                if not quiet:
+                    self.get_logger().error(
+                        f'IK 结果超出联合限位: {ARM_JOINT_NAMES[a]} + '
+                        f'{ARM_JOINT_NAMES[b]} = {s:.3f} not in [{lo}, {hi}]')
                 return None
         if err_p > 1e-3 or ang > 1e-2:
             if not quiet:

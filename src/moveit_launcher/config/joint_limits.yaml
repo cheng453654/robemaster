@@ -1,44 +1,72 @@
-# joint_limits.yaml allows the dynamics properties specified in the URDF to be overwritten or augmented as needed
-
-# For beginners, we downscale velocity and acceleration limits.
-# You can always specify higher scaling factors (<= 1.0) in your motion requests.  # Increase the values below to 1.0 to always move at maximum speed.
+# joint_limits.yaml allows the dynamics properties specified in the URDF to be
+# overwritten or augmented as needed.
+#
+# 实机上 firmware/robot_def.h 的软限位和 URDF 不完全一致，这里以固件为准：
+#   J0/joint1: [-2π, 2π]（固件允许 ±12，这里收紧到两圈）
+#   J1/joint2: [-1.7, 1.7]
+#   J2/joint3: [-2.9, 0.7]
+#   J3/joint4: [-2π, 2π]
+#   J4/joint5: [-2.1, 2.0]
+#   J5/joint6: [-2π, 2π]
+# 固件还有联合限位 joint2 + joint3 ∈ [-4.6, -π/2]；MoveIt 的
+# joint_limits.yaml 不能表达这种双关节和约束，实际由固件的
+# ArmClampJointTarget()/轨迹检查保证，仿真 IK 在 grasp_demo 里也会检查。
 default_velocity_scaling_factor: 0.1
 default_acceleration_scaling_factor: 0.1
 
-# Specific joint properties can be changed with the keys [max_position, min_position, max_velocity, max_acceleration]
-# Joint limits can be turned off with [has_velocity_limits, has_acceleration_limits]
 joint_limits:
   joint1:
+    has_position_limits: true
+    min_position: -6.283185307
+    max_position: 6.283185307
     has_velocity_limits: false
     max_velocity: 0
     has_acceleration_limits: false
     max_acceleration: 0
   joint2:
+    has_position_limits: true
+    min_position: -1.7
+    max_position: 1.7
     has_velocity_limits: false
     max_velocity: 0
     has_acceleration_limits: false
     max_acceleration: 0
   joint3:
+    has_position_limits: true
+    min_position: -2.9
+    max_position: 0.7
     has_velocity_limits: false
     max_velocity: 0
     has_acceleration_limits: false
     max_acceleration: 0
   joint4:
+    has_position_limits: true
+    min_position: -6.283185307
+    max_position: 6.283185307
     has_velocity_limits: false
     max_velocity: 0
     has_acceleration_limits: false
     max_acceleration: 0
   joint5:
+    has_position_limits: true
+    min_position: -2.1
+    max_position: 2.0
     has_velocity_limits: false
     max_velocity: 0
     has_acceleration_limits: false
     max_acceleration: 0
   joint6:
+    has_position_limits: true
+    min_position: -6.283185307
+    max_position: 6.283185307
     has_velocity_limits: false
     max_velocity: 0
     has_acceleration_limits: false
     max_acceleration: 0
   joint7:
+    has_position_limits: true
+    min_position: 0.0
+    max_position: 1.0
     has_velocity_limits: false
     max_velocity: 0
     has_acceleration_limits: false

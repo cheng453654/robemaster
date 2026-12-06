@@ -1,10 +1,11 @@
 # Default initial positions for my_robot's ros2_control fake system
-
+# 与实机标准初始位姿一致：joint2 + joint3 = -1.70，距联合限位上限约 0.13 rad。
 initial_positions:
-  gripper_joint1: 0
-  joint1: 0
-  joint2: 0
-  joint3: 0
-  joint4: 0
-  joint5: 0
-  joint6: 0
+  joint1: 0.0
+  joint2: 0.0
+  joint3: -1.70
+  joint4: 0.0
+  joint5: 1.5707963
+  joint6: 0.0
+  gripper_joint1: -0.9
+  gripper_joint2: 0.9

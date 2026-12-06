@@ -21,14 +21,21 @@
     <group name="hand">
         <link name="link7"/>
     </group>
+    <!-- 二值夹爪：RViz 的 Goal State 下拉里直接选这两个状态 -->
+    <group_state name="hand_open" group="hand">
+        <joint name="joint7" value="0.0"/>
+    </group_state>
+    <group_state name="hand_close" group="hand">
+        <joint name="joint7" value="1.0"/>
+    </group_state>
     <!--GROUP STATES: Purpose: Define a named state for a particular group, in terms of joint values. This is useful to define states like 'folded arms'-->
     <group_state name="base_pose" group="arm">
         <joint name="joint1" value="0"/>
-        <joint name="joint2" value="0.0174"/>
-        <joint name="joint3" value="0.2951"/>
-        <joint name="joint4" value="-0.1215"/>
-        <joint name="joint5" value="0"/>
-        <joint name="joint6" value="1.5794"/>
+        <joint name="joint2" value="0"/>
+        <joint name="joint3" value="-1.70"/>
+        <joint name="joint4" value="0"/>
+        <joint name="joint5" value="1.5707963"/>
+        <joint name="joint6" value="0"/>
     </group_state>
     <group_state name="random_pose1" group="arm">
         <joint name="joint1" value="0.9199"/>
@@ -76,15 +83,34 @@
     <virtual_joint name="virtual_joint" type="fixed" parent_frame="world" child_link="base_link"/>
     <!--DISABLE COLLISIONS: By default it is assumed that any link of the robot could potentially come into collision with any other link in the robot. This tag disables collision checking between a specified pair of links. -->
     <disable_collisions link1="base_link" link2="link1" reason="Adjacent"/>
+    <disable_collisions link1="base_link" link2="link2" reason="Never"/>
+    <disable_collisions link1="base_link" link2="link3" reason="Never"/>
+    <disable_collisions link1="base_link" link2="link5" reason="Never"/>
+    <disable_collisions link1="gripper_base_link" link2="gripper_plate" reason="Adjacent"/>
+    <disable_collisions link1="gripper_base_link" link2="link1" reason="Never"/>
+    <disable_collisions link1="gripper_base_link" link2="link2" reason="Never"/>
+    <disable_collisions link1="gripper_base_link" link2="link3" reason="Never"/>
+    <disable_collisions link1="gripper_base_link" link2="link4" reason="Never"/>
+    <disable_collisions link1="gripper_base_link" link2="link5" reason="Default"/>
+    <disable_collisions link1="gripper_base_link" link2="link7" reason="Adjacent"/>
+    <disable_collisions link1="gripper_plate" link2="link1" reason="Never"/>
+    <disable_collisions link1="gripper_plate" link2="link2" reason="Never"/>
+    <disable_collisions link1="gripper_plate" link2="link3" reason="Never"/>
+    <disable_collisions link1="gripper_plate" link2="link4" reason="Never"/>
+    <disable_collisions link1="gripper_plate" link2="link5" reason="Adjacent"/>
+    <disable_collisions link1="gripper_plate" link2="link7" reason="Never"/>
     <disable_collisions link1="link1" link2="link2" reason="Adjacent"/>
+    <disable_collisions link1="link1" link2="link3" reason="Never"/>
     <disable_collisions link1="link1" link2="link5" reason="Never"/>
+    <disable_collisions link1="link1" link2="link7" reason="Never"/>
     <disable_collisions link1="link2" link2="link3" reason="Adjacent"/>
+    <disable_collisions link1="link2" link2="link4" reason="Never"/>
     <disable_collisions link1="link2" link2="link5" reason="Never"/>
+    <disable_collisions link1="link2" link2="link7" reason="Never"/>
     <disable_collisions link1="link3" link2="link4" reason="Adjacent"/>
     <disable_collisions link1="link3" link2="link5" reason="Never"/>
-    <disable_collisions link1="link3" link2="link6" reason="Never"/>
     <disable_collisions link1="link3" link2="link7" reason="Never"/>
     <disable_collisions link1="link4" link2="link5" reason="Adjacent"/>
-    <disable_collisions link1="link5" link2="link6" reason="Adjacent"/>
-    <disable_collisions link1="link6" link2="link7" reason="Adjacent"/>
+    <disable_collisions link1="link4" link2="link7" reason="Never"/>
+    <disable_collisions link1="link5" link2="link7" reason="Never"/>
 </robot>

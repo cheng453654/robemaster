@@ -1,8 +1,15 @@
 engineer_serial_driver:
   ros__parameters:
-    debug: false
+    debug: true
     state_pub_rate: 100.0  # 发布状态的频率，单位Hz
-    device_name: "/tmp/ttyUSB0"
+    device_name: "/dev/serial/by-id/usb-STMicroelectronics_STM32_Virtual_ComPort_385633363134-if00"
     baudrate: 115200
     payload_length: 26 # 有效载荷：flags 2B + q[6] 24B；总帧长 8+26=34B
     serial_delay: 5 # 发送数据包后等待的时间，单位毫秒
+    # 安全门控：默认不发下行命令，人工确认规划后调用
+    # /engineer_serial_driver/set_send_enable (std_srvs/SetBool)
+    send_enable: false
+    # 超过这个秒数没有合法上行帧就报串口异常
+    frame_timeout: 1.0
+    # 启动时清空内核串口收发缓存，避免上一次残留帧
+    flush_on_start: true

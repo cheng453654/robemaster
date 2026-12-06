@@ -11,7 +11,8 @@ install(
 install(
   PROGRAMS scripts/grasp_demo.py scripts/arm_task.py scripts/arm_gui.py
            scripts/fixture_pose.py scripts/magnet.py
-           scripts/vision_to_moveit.py
+           scripts/vision_to_moveit.py scripts/recover_to_home.py
+           scripts/serial_guard.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

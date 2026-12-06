@@ -1,14 +1,41 @@
 <?xml version="1.0"?>
+<!--
+  实机模型：和仿真使用同一套新机械臂（rm_robot_description/urdf/arm.urdf.xacro）。
+
+  与仿真模型的区别：
+  - 这里用实机 ros2_control 插件 arm_hardware/ArmSystem，而不是 Gazebo 插件；
+  - 实机夹爪由 joint7 一个二值关节控制（hand_controller），所以额外加一个
+    无视觉的 link7/joint7 作为 hand_controller 的载体。
+    实机不包含仿真里的 gripper_joint1/2：串口只有 joint1~7 的状态，
+    保留它们会让 MoveIt 一直报 “Missing gripper_joint1”，planning scene
+    无法完整加载。夹爪末端仍用 gripper_plate 的旧平台外观。
+-->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="description2_2">
     <xacro:arg name="initial_positions_file" default="initial_positions.yaml" />
 
-    <!-- Import description2_2 urdf file -->
-    <xacro:include filename="$(find description2_2)/urdf/description2_2.urdf" />
+    <!-- 新机械臂（末端 gripper_plate 已包含旧夹爪平台外观） -->
+    <xacro:include filename="$(find rm_robot_description)/urdf/arm.urdf.xacro" />
 
-    <!-- Import control_xacro -->
+    <!-- 实机二值夹爪关节：hand_controller 控制 joint7（0=松开，1=夹紧）。
+         该 link 没有 visual/collision，只用于 ros2_control/state 接口。 -->
+    <link name="link7">
+        <inertial>
+            <origin xyz="0 0 0" rpy="0 0 0" />
+            <mass value="0.01" />
+            <inertia ixx="1e-6" ixy="0" ixz="0" iyy="1e-6" iyz="0" izz="1e-6" />
+        </inertial>
+    </link>
+    <joint name="joint7" type="revolute">
+        <parent link="gripper_plate" />
+        <child link="link7" />
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <axis xyz="0 0 1" />
+        <limit lower="0.0" upper="1.0" effort="10.0" velocity="1.0" />
+    </joint>
+
+    <!-- 实机 ros2_control：joint1~6 + joint7，插件仍是原来的串口硬件接口 -->
     <xacro:include filename="description2_2.ros2_control.xacro" />
-
-
-    <xacro:description2_2_ros2_control name="arm_system" initial_positions_file="$(arg initial_positions_file)"/>
-
+    <xacro:description2_2_ros2_control
+        name="arm_system"
+        initial_positions_file="$(arg initial_positions_file)" />
 </robot>

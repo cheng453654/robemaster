@@ -1,0 +1,9 @@
+<library path="moveit_joint_sum_adapter">
+  <class name="moveit_joint_sum_adapter/JointSumAdapter"
+         type="moveit_joint_sum_adapter::JointSumAdapter"
+         base_class_type="planning_request_adapter::PlanningRequestAdapter">
+    <description>
+      检查规划轨迹是否满足 joint2 + joint3 的联合限位，越界则令规划失败。
+    </description>
+  </class>
+</library>

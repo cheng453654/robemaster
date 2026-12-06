@@ -104,7 +104,7 @@ Visualization Manager:
             Show Axes: false
             Show Trail: false
             Value: true
-          link6:
+          gripper_plate:
             Alpha: 1
             Show Axes: false
             Show Trail: false
@@ -190,7 +190,7 @@ Visualization Manager:
             Show Axes: false
             Show Trail: false
             Value: true
-          link6:
+          gripper_plate:
             Alpha: 1
             Show Axes: false
             Show Trail: false
@@ -201,7 +201,9 @@ Visualization Manager:
             Show Trail: false
             Value: true
         Robot Alpha: 0.5
-        Show Robot Collision: true
+        # 碰撞体在 RViz 里默认画成红色，容易和“真的撞了”混淆。
+        # 只显示视觉模型；需要看碰撞体时在 RViz 里临时打开。
+        Show Robot Collision: false
         Show Robot Visual: true
       Value: true
       Velocity_Scaling_Factor: 0.1
@@ -262,7 +264,7 @@ Visualization Manager:
           Value: false
         link5:
           Value: false
-        link6:
+        gripper_plate:
           Value: true
         link7:
           Value: false
@@ -283,7 +285,7 @@ Visualization Manager:
                 link3:
                   link4:
                     link5:
-                      link6:
+                      gripper_plate:
                         link7:
                           {}
                         spike:

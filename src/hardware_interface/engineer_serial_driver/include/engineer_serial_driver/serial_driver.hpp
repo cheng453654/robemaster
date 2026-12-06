@@ -1,4 +1,7 @@
 // C++
+#include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <future>
 #include <memory>
 #include <string>
@@ -8,6 +11,10 @@
 
 // ROS2
 #include "rclcpp/rclcpp.hpp"
+#include <action_msgs/msg/goal_status_array.hpp>
+#include <std_msgs/msg/bool.hpp>
+#include <std_msgs/msg/string.hpp>
+#include <std_srvs/srv/set_bool.hpp>
 #include <serial_driver/serial_driver.hpp>
 
 // rm packages
@@ -71,6 +78,7 @@ private:
     std::mutex send_data_mutex_, receive_data_mutex_;  // 保护发送数据的互斥锁
     std::unique_ptr<drivers::serial_driver::SerialPortConfig> device_config_;
     bool debug_;
+    bool flush_on_start_{true};
     int payload_length_=26; // 有效载荷：flags 2B + q[6] 24B
     int overhead_length_=8; // SOF 1 + data_length 2 + CRC8 1 + cmd_id 2 + CRC16 2
     int serial_delay_; // 串口发送延时，单位ms
@@ -82,16 +90,40 @@ private:
     Packet rx_buffer_; // 接收缓存
     rclcpp::Publisher<control_interfaces::msg::CommandGimbal>::SharedPtr state_gimbal_pub_;
     rclcpp::Subscription<control_interfaces::msg::CommandGimbal>::SharedPtr cmd_gimbal_sub_;
+    rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr send_enable_service_;
+    rclcpp::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr arm_status_sub_;
+    rclcpp::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr hand_status_sub_;
+    // 手动门控（服务），以及 arm_controller / hand_controller 正在执行
+    // 动作时的自动门控。任一为 true 才发送下行帧。
+    std::atomic<bool> manual_send_enable_{false};
+    std::atomic<bool> action_active_{false};
+    std::atomic<bool> hand_action_active_{false};
+    // 至少收到过一帧合法上行帧后，才允许发布 /state_gimbal。
+    std::atomic<bool> has_received_state_{false};
     rclcpp::TimerBase::SharedPtr receive_timer_;
     std::shared_ptr<control_interfaces::msg::CommandGimbal> receive_msg_;
-    
+
+    // 串口健康检查：超过 frame_timeout 没有合法上行帧就报错。
+    rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr serial_ok_pub_;
+    rclcpp::Publisher<std_msgs::msg::String>::SharedPtr serial_error_pub_;
+    rclcpp::TimerBase::SharedPtr health_timer_;
+    std::atomic<int64_t> last_valid_ns_{0};
+    std::atomic<uint64_t> good_frames_{0};
+    std::atomic<uint64_t> bad_frames_{0};
+    std::mutex health_mutex_;
+    std::string last_error_{"no valid frame yet"};
+    double frame_timeout_{1.0};
+    bool last_health_ok_{false};
+
     void getParams();
     void cmdGimbalCallback(const control_interfaces::msg::CommandGimbal::SharedPtr msg);
     void SendData();
     void ReceiveData();
     void BuildMsg(const Data& data, std::shared_ptr<control_interfaces::msg::CommandGimbal> msg);
     bool parseBuffer(const uint8_t* data, size_t len);
-    void parseFrame(const uint8_t* p);
+    bool parseFrame(const uint8_t* p);
+    void mark_bad(const std::string& reason);
+    void check_health();
 
 };
 

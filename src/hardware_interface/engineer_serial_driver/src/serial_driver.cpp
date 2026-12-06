@@ -1,5 +1,26 @@
 #include "engineer_serial_driver/serial_driver.hpp"
 
+#include <cmath>
+#include <fcntl.h>
+#include <termios.h>
+#include <unistd.h>
+
+namespace
+{
+// 启动前清空内核串口收发缓存，避免上一次残留的半帧/旧帧被当成
+// 本次数据。打开失败时只返回 false，由后面的 SerialDriver 正常报错。
+bool flush_serial_buffers(const std::string& device)
+{
+    const int fd = ::open(device.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
+    if (fd < 0) {
+        return false;
+    }
+    ::tcflush(fd, TCIOFLUSH);
+    ::close(fd);
+    return true;
+}
+}  // namespace
+
 /**
  * engineer_serial_driver —— RM 机械臂串口通信节点
  *
@@ -79,9 +100,72 @@ RMSerialDriver::RMSerialDriver(const rclcpp::NodeOptions &options)
         receive_timer_ = this->create_wall_timer(
             std::chrono::milliseconds(state_pub_rate_ > 0 ? static_cast<int>(1000.0 / state_pub_rate_) : 1000),
             [this]() {
-                if (this->receive_msg_) {
+                if (this->receive_msg_ && has_received_state_) {
                     state_gimbal_pub_->publish(*this->receive_msg_);
                 }
+            });
+
+        // 安全门控：默认不发送下行命令。人工确认规划后调用
+        //   ros2 service call /engineer_serial_driver/set_send_enable
+        //     std_srvs/srv/SetBool "{data: true}"
+        // 才会开始向机械臂发 /cmd_gimbal 对应的帧。
+        send_enable_service_ = this->create_service<std_srvs::srv::SetBool>(
+            "~/set_send_enable",
+            [this](
+                const std::shared_ptr<std_srvs::srv::SetBool::Request> request,
+                std::shared_ptr<std_srvs::srv::SetBool::Response> response) {
+                manual_send_enable_ = request->data;
+                response->success = true;
+                response->message = request->data
+                    ? "send enabled" : "send disabled";
+                RCLCPP_WARN(this->get_logger(),
+                    "串口手动门控已%s",
+                    request->data ? "打开" : "关闭");
+            });
+        RCLCPP_INFO(this->get_logger(),
+            "串口下行默认关闭；arm_controller 执行轨迹时自动打开，"
+            "也可调用 /engineer_serial_driver/set_send_enable 手动打开");
+
+        // 串口健康状态：/serial_ok (Bool)，/serial_error (String)
+        serial_ok_pub_ = this->create_publisher<std_msgs::msg::Bool>(
+            "serial_ok", 10);
+        serial_error_pub_ = this->create_publisher<std_msgs::msg::String>(
+            "serial_error", 10);
+        health_timer_ = this->create_wall_timer(
+            std::chrono::milliseconds(1000),
+            std::bind(&RMSerialDriver::check_health, this));
+
+        // MoveIt 点 Execute 时，move_group 会向 arm_controller 的
+        // FollowJointTrajectory action 发目标。监听它的隐藏状态话题，
+        // 有 ACCEPTED/EXECUTING 就自动打开串口下行；执行结束后自动关闭。
+        arm_status_sub_ = this->create_subscription<action_msgs::msg::GoalStatusArray>(
+            "/arm_controller/follow_joint_trajectory/_action/status", 10,
+            [this](const action_msgs::msg::GoalStatusArray::SharedPtr msg) {
+                bool active = false;
+                for (const auto& st : msg->status_list) {
+                    if (st.status == action_msgs::msg::GoalStatus::STATUS_ACCEPTED ||
+                        st.status == action_msgs::msg::GoalStatus::STATUS_EXECUTING) {
+                        active = true;
+                        break;
+                    }
+                }
+                action_active_ = active;
+            });
+
+        // 夹爪 open/close 走 hand_controller 的 GripperCommand，不经过
+        // arm_controller；执行它时也要打开串口下行。
+        hand_status_sub_ = this->create_subscription<action_msgs::msg::GoalStatusArray>(
+            "/hand_controller/gripper_cmd/_action/status", 10,
+            [this](const action_msgs::msg::GoalStatusArray::SharedPtr msg) {
+                bool active = false;
+                for (const auto& st : msg->status_list) {
+                    if (st.status == action_msgs::msg::GoalStatus::STATUS_ACCEPTED ||
+                        st.status == action_msgs::msg::GoalStatus::STATUS_EXECUTING) {
+                        active = true;
+                        break;
+                    }
+                }
+                hand_action_active_ = active;
             });
 
         // 打开串口并启动发送/接收两个后台线程。
@@ -89,6 +173,16 @@ RMSerialDriver::RMSerialDriver(const rclcpp::NodeOptions &options)
         // 上层可以继续运行，只是 /state_gimbal 不会更新。
         // open serial
         try {
+            if (flush_on_start_) {
+                if (flush_serial_buffers(device_name_)) {
+                    RCLCPP_INFO(this->get_logger(),
+                        "启动前已清空串口缓存: %s", device_name_.c_str());
+                } else {
+                    RCLCPP_WARN(this->get_logger(),
+                        "串口缓存清理失败（设备还不可用？）: %s",
+                        device_name_.c_str());
+                }
+            }
             serial_driver_->init_port(device_name_, *device_config_);
             if (!serial_driver_->port()->is_open()) {
                 serial_driver_->port()->open(); // 打开串口
@@ -111,6 +205,65 @@ RMSerialDriver::RMSerialDriver(const rclcpp::NodeOptions &options)
         receive_msg_ = std::make_shared<control_interfaces::msg::CommandGimbal>();
 
 }
+void RMSerialDriver::mark_bad(const std::string& reason)
+{
+    bad_frames_++;
+    {
+        std::lock_guard<std::mutex> lock(health_mutex_);
+        last_error_ = reason;
+    }
+    RCLCPP_WARN_THROTTLE(
+        this->get_logger(), *this->get_clock(), 2000,
+        "串口异常帧：%s（累计 bad=%lu, good=%lu）",
+        reason.c_str(),
+        static_cast<unsigned long>(bad_frames_.load()),
+        static_cast<unsigned long>(good_frames_.load()));
+}
+
+void RMSerialDriver::check_health()
+{
+    const auto now = std::chrono::steady_clock::now();
+    const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        now.time_since_epoch()).count();
+    const int64_t last = last_valid_ns_.load();
+    const int64_t timeout_ns = static_cast<int64_t>(frame_timeout_ * 1e9);
+
+    const bool ok = last > 0 && (now_ns - last) <= timeout_ns;
+    std::string reason;
+    {
+        std::lock_guard<std::mutex> lock(health_mutex_);
+        if (!ok) {
+            if (last == 0) {
+                reason = "还没有收到任何合法上行帧";
+            } else {
+                reason = "超过 " + std::to_string(frame_timeout_) +
+                         " s 没有合法上行帧";
+            }
+            reason += "（good=" + std::to_string(good_frames_.load()) +
+                      ", bad=" + std::to_string(bad_frames_.load()) + "）";
+            last_error_ = reason;
+        } else {
+            reason = "normal";
+        }
+    }
+
+    if (!ok) {
+        RCLCPP_ERROR_THROTTLE(
+            this->get_logger(), *this->get_clock(), 2000,
+            "串口异常：%s", reason.c_str());
+    } else if (!last_health_ok_) {
+        RCLCPP_INFO(this->get_logger(), "串口已恢复：合法上行帧正常");
+    }
+    last_health_ok_ = ok;
+
+    std_msgs::msg::Bool ok_msg;
+    ok_msg.data = ok;
+    serial_ok_pub_->publish(ok_msg);
+    std_msgs::msg::String err_msg;
+    err_msg.data = reason;
+    serial_error_pub_->publish(err_msg);
+}
+
 RMSerialDriver::~RMSerialDriver() {
     // 两个线程目前都是 while(true)，没有退出标志，所以这里不能 join；
     // 进程退出时由操作系统回收线程。
@@ -158,6 +311,8 @@ void RMSerialDriver::getParams()
     try{
         // 打印收发原始字节
         debug_ = this->declare_parameter("debug", false);
+        // 打开串口前清空内核收发缓存
+        flush_on_start_ = this->declare_parameter("flush_on_start", true);
         // 串口设备路径
         device_name_ = this->declare_parameter("device_name", "/dev/ttyUSB0");
         // /state_gimbal 定时发布频率（Hz）
@@ -168,6 +323,10 @@ void RMSerialDriver::getParams()
         payload_length_ = this->declare_parameter("payload_length", 26);
         // 收发线程每轮延时（ms）
         serial_delay_ = this->declare_parameter("serial_delay", 5);
+        // 手动门控初始值；自动门控由 arm_controller 的 action 状态控制
+        manual_send_enable_ = this->declare_parameter("send_enable", false);
+        // 超过这个时间没有合法上行帧，就报串口异常
+        frame_timeout_ = this->declare_parameter("frame_timeout", 1.0);
     }
     catch(const std::exception& e){
         RCLCPP_ERROR(this->get_logger(), "Error occurred while declaring parameters: %s", e.what());
@@ -187,7 +346,8 @@ void RMSerialDriver::cmdGimbalCallback(const control_interfaces::msg::CommandGim
 {
     // 调试模式：打印收到的消息（mode/v_x/v_y 仅为 ROS 消息兼容字段）
     if(debug_){
-        RCLCPP_INFO(this->get_logger(), "Received cmd_gimbal: mode=%d, effort=%d, joints=[%f, %f, %f, %f, %f, %f], v=[%f, %f]",
+        RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 1000,
+                    "ROS /cmd_gimbal: mode=%d, effort=%d, joints=[%f, %f, %f, %f, %f, %f], v=[%f, %f]",
                     msg->mode, msg->effort, msg->joint1, msg->joint2, msg->joint3, 
                     msg->joint4, msg->joint5, msg->joint6, msg->v_x, msg->v_y);
     }
@@ -236,7 +396,20 @@ void RMSerialDriver::cmdGimbalCallback(const control_interfaces::msg::CommandGim
 void RMSerialDriver::SendData()
 {
     bool flag = true;
+    bool was_enabled = false;
     while(true){
+        if (!(manual_send_enable_ || action_active_ || hand_action_active_)) {
+            if (was_enabled) {
+                RCLCPP_WARN(this->get_logger(), "串口下行已暂停，等待 Plan & Execute");
+                was_enabled = false;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(serial_delay_));
+            continue;
+        }
+        if (!was_enabled) {
+            RCLCPP_INFO(this->get_logger(), "串口下行已使能");
+            was_enabled = true;
+        }
         // 发送串口消息
         try{
             // 在互斥锁保护下读取发送数据（复制一份，减少锁的持有时间）
@@ -286,7 +459,8 @@ void RMSerialDriver::SendData()
                     offset += snprintf(buf + offset, sizeof(buf) - offset, "%02X ", b);
                 }
 
-                RCLCPP_INFO(this->get_logger(), "%s", buf);
+                RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 1000,
+                    "%s", buf);
             }
 
             // 发送延时：默认 5 ms，避免占满串口/CPU
@@ -322,36 +496,54 @@ void RMSerialDriver::ReceiveData(){
     // 固定帧长：payload 26 + 开销 8（SOF/data_length/CRC8/cmd_id/CRC16）= 34
     Packet buffer(payload_length_ + overhead_length_);
     while(true){
+        bool decoded = false;
         // 接收串口消息（阻塞读，读不到会抛异常/返回 0）
         try{
             size_t n = serial_driver_->port()->receive(buffer);
             if(n>0){
                 // 可能一次读到半帧，也可能一次读到多帧，parseBuffer 负责拼/拆
-                parseBuffer(buffer.data(), n);
+                decoded = parseBuffer(buffer.data(), n);
                 if(debug_){
                     char buf[512];
                     int offset = 0;
 
-                    offset += snprintf(buf + offset, sizeof(buf) - offset, "Received packet: ");
+                    offset += snprintf(buf + offset, sizeof(buf) - offset, "UART RX packet: ");
 
                     for (auto b : buffer) {
                         offset += snprintf(buf + offset, sizeof(buf) - offset, "%02X ", b);
                     }
 
-                    RCLCPP_INFO(this->get_logger(), "%s", buf);
+                    RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 1000,
+                        "%s", buf);
                 }
             }
             else{
-                RCLCPP_WARN(this->get_logger(), "No data received from serial port.");
-                this->receive_data_ = Data(); // 没收到数据：清空状态
+                RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
+                    "No data received from serial port.");
             }
         }
         catch(const std::exception& e){
             RCLCPP_ERROR(this->get_logger(), "\033[31m Error occurred while receiving packet: %s \033[0m", e.what());
+            mark_bad(std::string("read exception: ") + e.what());
         }
-        // 把最新解析结果转成 ROS 消息并发布
-        BuildMsg(this->receive_data_, receive_msg_);
-        state_gimbal_pub_->publish(*receive_msg_);
+        // 只有真正解出合法帧才更新并发布状态；没数据时保持上一次/初始状态，
+        // 不能发布全 0 把 MoveIt 的当前状态冲掉。
+        if(decoded){
+            has_received_state_ = true;
+            good_frames_++;
+            last_valid_ns_ = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+            BuildMsg(this->receive_data_, receive_msg_);
+            state_gimbal_pub_->publish(*receive_msg_);
+            if (debug_) {
+                RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+                    "检测到关节角: [%.4f, %.4f, %.4f, %.4f, %.4f, %.4f], flags=%d",
+                    this->receive_data_.joint1, this->receive_data_.joint2,
+                    this->receive_data_.joint3, this->receive_data_.joint4,
+                    this->receive_data_.joint5, this->receive_data_.joint6,
+                    this->receive_data_.effort ? 1 : 0);
+            }
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(serial_delay_));
     }
 }
@@ -381,6 +573,7 @@ bool RMSerialDriver::parseBuffer(const uint8_t* data, size_t len)
 {
     // 1. 追加到缓存
     rx_buffer_.insert(rx_buffer_.end(), data, data + len);
+    bool parsed = false;
 
     // 2. 循环解析（一次可能有多帧）
     while (true)
@@ -389,7 +582,7 @@ bool RMSerialDriver::parseBuffer(const uint8_t* data, size_t len)
         const size_t MIN_FRAME_SIZE = overhead_length_ + payload_length_;
 
         if (rx_buffer_.size() < MIN_FRAME_SIZE)
-            return false;
+            return parsed;
 
         // 3. 找帧头 0xA5
         auto it = std::find(rx_buffer_.begin(), rx_buffer_.end(), 0xA5);
@@ -398,7 +591,7 @@ bool RMSerialDriver::parseBuffer(const uint8_t* data, size_t len)
         {
             // 没找到帧头：整个缓存都是垃圾，清空
             rx_buffer_.clear();
-            return false;
+            return parsed;
         }
 
         // 丢掉帧头之前的垃圾数据
@@ -406,7 +599,7 @@ bool RMSerialDriver::parseBuffer(const uint8_t* data, size_t len)
 
         // 再次检查长度（可能刚好在帧头处截断）
         if (rx_buffer_.size() < MIN_FRAME_SIZE)
-            return false;
+            return parsed;
 
         const uint8_t* frame = rx_buffer_.data();
 
@@ -415,6 +608,7 @@ bool RMSerialDriver::parseBuffer(const uint8_t* data, size_t len)
             static_cast<uint16_t>(frame[1] | (frame[2] << 8));
         if (data_length != static_cast<uint16_t>(payload_length_))
         {
+            mark_bad("data_length != 26");
             rx_buffer_.erase(rx_buffer_.begin());
             continue;
         }
@@ -422,6 +616,7 @@ bool RMSerialDriver::parseBuffer(const uint8_t* data, size_t len)
         // 5. CRC8：覆盖 SOF + data_length 三个字节，CRC8 在第 4 字节
         if (!crc8::Verify_CRC8_Check_Sum(frame, 4))
         {
+            mark_bad("CRC8 mismatch");
             rx_buffer_.erase(rx_buffer_.begin());
             continue;
         }
@@ -430,6 +625,7 @@ bool RMSerialDriver::parseBuffer(const uint8_t* data, size_t len)
         uint16_t cmd_id = static_cast<uint16_t>(frame[4] | (frame[5] << 8));
         if (cmd_id != 0x0402)
         {
+            mark_bad("cmd_id != 0x0402");
             rx_buffer_.erase(rx_buffer_.begin());
             continue;
         }
@@ -439,15 +635,22 @@ bool RMSerialDriver::parseBuffer(const uint8_t* data, size_t len)
         if (!crc16::Verify_CRC16_Check_Sum(frame, frame_len))
         {
             // CRC 错：丢掉这个帧头，继续在剩余数据里找下一个 0xA5
+            mark_bad("CRC16 mismatch");
             rx_buffer_.erase(rx_buffer_.begin());
             continue;
         }
 
-        // 8. 解析数据（小端）
-        parseFrame(frame);
+        // 8. 解析数据（小端）。q 必须是有限值且在 ±12.5 rad 内，
+        //    和固件 vision_link 的 frame_values_ok() 保持一致。
+        if (!parseFrame(frame)) {
+            mark_bad("q 非法（NaN/Inf/超范围）");
+            rx_buffer_.erase(rx_buffer_.begin());
+            continue;
+        }
 
         // 9. 移除已处理数据
         rx_buffer_.erase(rx_buffer_.begin(), rx_buffer_.begin() + frame_len);
+        parsed = true;
 
     }
 }
@@ -469,7 +672,7 @@ bool RMSerialDriver::parseBuffer(const uint8_t* data, size_t len)
  *
  * 注意：新协议没有 mode 和 v_x/v_y；这里把它们保持为 0。
  */
-void RMSerialDriver::parseFrame(const uint8_t* p){
+bool RMSerialDriver::parseFrame(const uint8_t* p){
     Data data;
 
     // 跳过 SOF(1) + data_length(2) + CRC8(1) + cmd_id(2) = 6 字节
@@ -502,9 +705,20 @@ void RMSerialDriver::parseFrame(const uint8_t* p){
     data.v_x = 0.0f;
     data.v_y = 0.0f;
 
+    // 与固件 vision_link 的 frame_values_ok() 一致：NaN/Inf 或 |q|>12.5
+    // 都视为坏帧，不能拿去更新 MoveIt 的当前状态。
+    const float q[6] = {data.joint1, data.joint2, data.joint3,
+                        data.joint4, data.joint5, data.joint6};
+    for (int i = 0; i < 6; ++i) {
+        if (!std::isfinite(q[i]) || std::fabs(q[i]) > 12.5f) {
+            return false;
+        }
+    }
+
     // 后面的 CRC16 不需要再解析（已在 parseBuffer 里校验）
     std::lock_guard<std::mutex> lock(receive_data_mutex_);
     this->receive_data_ = data;
+    return true;
 }
 
 /**

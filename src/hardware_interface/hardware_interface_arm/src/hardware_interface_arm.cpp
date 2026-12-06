@@ -23,9 +23,34 @@ namespace arm_hardware
   hw_velocities_.resize(joint_count_, 0.0);
   hw_commands_.resize(joint_count_, 0.0);
 
+  // 用 URDF <state_interface name="position"><param name="initial_value">
+  // 里的值初始化，而不是一律 0。这样没有串口反馈时（或虚拟串口刚启动时）
+  // joint_state_broadcaster / MoveIt 看到的是配置好的正常初始位姿。
+  for (size_t i = 0; i < joint_count_; ++i) {
+    for (const auto& si : info_.joints[i].state_interfaces) {
+      if (si.name != hardware_interface::HW_IF_POSITION) {
+        continue;
+      }
+      if (!si.initial_value.empty()) {
+        try {
+          const double v = std::stod(si.initial_value);
+          hw_positions_[i] = v;
+          hw_commands_[i] = v;
+        } catch (const std::exception&) {
+          // 配置写错时保留 0，不影响启动
+        }
+      }
+    }
+  }
+
   RCLCPP_INFO(
       rclcpp::get_logger("ArmSystem"),
       "Init success, joints=%ld", joint_count_);
+  for (size_t i = 0; i < joint_count_; ++i) {
+    RCLCPP_INFO(
+        rclcpp::get_logger("ArmSystem"), "  %s initial=%.4f",
+        info_.joints[i].name.c_str(), hw_positions_[i]);
+  }
 
   return hardware_interface::CallbackReturn::SUCCESS;
 }

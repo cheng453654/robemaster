@@ -40,6 +40,8 @@ public:
     VirtualSerial();
 private:
     int data_length;
+    bool debug_ = true;
+    int log_period_ms_ = 1000;
     std::unique_ptr<IoContext> owned_ctx_;
     std::unique_ptr<drivers::serial_driver::SerialDriver> serial_driver_;
     std::thread send_thread_;
