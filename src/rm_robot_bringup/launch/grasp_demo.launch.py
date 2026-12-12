@@ -43,8 +43,8 @@ def generate_launch_description():
         description='诊断用：true 时不闭合夹爪，空手做同样的抬升')
 
     speed_scale = DeclareLaunchArgument(
-        'speed_scale', default_value='1.0',
-        description='机械臂轨迹速度倍率（0.1~3.0）')
+        'speed_scale', default_value='3.0',
+        description='机械臂轨迹速度倍率（0.1~5.0，默认 3.0）')
 
     grasp_demo = Node(
         package='rm_robot_bringup',

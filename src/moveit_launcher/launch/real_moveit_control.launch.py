@@ -95,7 +95,8 @@ def generate_launch_description():
                 f, allow_unicode=True)
 
         # RViz 不直接由 engineer.launch.py 启动，而是交给 serial_guard：
-        # 串口正常才启动，串口异常时 guard 退出并触发整个 launch Shutdown。
+        # 串口正常才启动；运行中串口异常时先等待恢复，超时才退出并触发
+        # 整个 launch Shutdown。
         engineer = IncludeLaunchDescription(
             PythonLaunchDescriptionSource(engineer_launch),
             launch_arguments={
@@ -120,8 +121,10 @@ def generate_launch_description():
                 'rviz_params_file': rviz_params_file,
                 # 虚拟串口默认没有 100 Hz 上行帧，测试时不强制健康检查
                 'require_serial_ok': not virtual,
-                'startup_timeout': 20.0,
-                'error_grace': 2.0,
+                'startup_timeout': 30.0,
+                # 运行中串口异常时，先保持整套栈和 RViz 运行，
+                # 给串口 30s 恢复时间；超过后才退出。
+                'recovery_timeout': 30.0,
             }],
         )
         shutdown_on_guard_exit = RegisterEventHandler(

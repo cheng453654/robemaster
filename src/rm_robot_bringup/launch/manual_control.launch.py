@@ -51,8 +51,8 @@ def generate_launch_description():
     # 机械臂速度倍率：1.0 是调好的原始速度，0.5 减半，2.0 加倍。
     # 运行时也可以随时改（下一条轨迹生效）：ros2 param set /arm_task speed_scale 0.5
     speed_scale = DeclareLaunchArgument(
-        'speed_scale', default_value='1.0',
-        description='机械臂轨迹速度倍率（0.1~3.0）')
+        'speed_scale', default_value='3.0',
+        description='机械臂轨迹速度倍率（0.1~5.0，默认 3.0）')
 
     # 任务服务端：提供服务 + 执行动作序列（起得早于 Gazebo 也没关系，
     # 收到命令后会先等控制器就绪）

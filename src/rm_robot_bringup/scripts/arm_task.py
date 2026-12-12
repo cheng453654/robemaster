@@ -58,6 +58,7 @@ class ArmTask(GraspDemo):
 
     def dispatch(self, task):
         label = TASK_LABELS[task]
+        self.last_failure = None
         self.publish_status(f'{label}：开始')
         try:
             if task == 'grasp':
@@ -66,9 +67,15 @@ class ArmTask(GraspDemo):
             else:
                 ok = self.insert()
         except Exception as exc:          # 序列里出任何异常都别把服务端弄挂
+            self.last_failure = f'{type(exc).__name__}: {exc}'
             self.get_logger().error(f'{label}异常：{exc}')
             ok = False
-        self.publish_status(f'{label}：{"完成" if ok else "失败"}')
+        if ok:
+            self.publish_status(f'{label}：完成')
+        elif self.last_failure:
+            self.publish_status(f'{label}：失败：{self.last_failure}')
+        else:
+            self.publish_status(f'{label}：失败')
         return ok
 
 

@@ -40,8 +40,8 @@ from PyQt5.QtWidgets import (
 
 BUTTONS = [('grasp', '抓取目标'), ('insert', '将目标插入')]
 
-# 速度滑条：取值 10~200，除以 100 就是 speed_scale（0.10~2.00）
-SPEED_MIN, SPEED_MAX = 10, 200
+# 速度滑条：取值 10~500，除以 100 就是 speed_scale（0.10~5.00）
+SPEED_MIN, SPEED_MAX = 10, 500
 
 
 class TaskClientNode(Node):

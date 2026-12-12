@@ -1,8 +1,10 @@
 #!/usr/bin/python3
-"""串口健康门控：串口正常才启动 RViz；串口异常则报错并退出。
+"""串口健康门控：串口正常才启动 RViz；串口异常先等待恢复。
 
-- 启动时等待 /serial_ok=true，超过 startup_timeout 仍不正常就失败退出；
-- 启动成功后继续监听 /serial_ok，异常持续 error_grace 秒就杀掉 RViz 并退出；
+- 启动时等待 /serial_ok=true，超过 startup_timeout 仍不正常才失败退出；
+- 启动成功后继续监听 /serial_ok；异常时不立刻退出，而是等待
+  recovery_timeout 秒看是否恢复，恢复则继续运行；
+- 只有异常持续超过 recovery_timeout 才杀掉 RViz 并退出；
 - 节点退出由 launch 的 OnProcessExit -> Shutdown 关闭整套进程。
 
 参数：
@@ -10,7 +12,7 @@
   rviz_config      RViz 配置绝对路径
   require_serial_ok true 时严格检查；虚拟串口测试可设 false
   startup_timeout  启动等待秒数
-  error_grace      运行中异常持续秒数
+  recovery_timeout 运行中异常后等待恢复的秒数
 """
 
 import os
@@ -33,11 +35,12 @@ class SerialGuard(Node):
         self.rviz_config = str(p('rviz_config', '').value)
         self.rviz_params_file = str(p('rviz_params_file', '').value)
         self.require_ok = bool(p('require_serial_ok', True).value)
-        self.startup_timeout = float(p('startup_timeout', 20.0).value)
-        self.error_grace = float(p('error_grace', 2.0).value)
+        self.startup_timeout = float(p('startup_timeout', 30.0).value)
+        self.recovery_timeout = float(p('recovery_timeout', 30.0).value)
 
         self.ok = None
         self.last_ok_time = 0.0
+        self.abnormal_since = None
         self.started = False
         self.rviz_proc = None
         self.create_subscription(Bool, '/serial_ok', self._ok_cb, 10)
@@ -45,7 +48,8 @@ class SerialGuard(Node):
         self.err_text = ''
         self.get_logger().info(
             f'serial_guard start: use_rviz={self.use_rviz}, '
-            f'require_ok={self.require_ok}, timeout={self.startup_timeout}s')
+            f'require_ok={self.require_ok}, startup={self.startup_timeout}s, '
+            f'recovery={self.recovery_timeout}s')
 
     def _ok_cb(self, msg):
         self.ok = bool(msg.data)
@@ -101,11 +105,26 @@ class SerialGuard(Node):
                     return False
                 continue
 
-            # 已启动后：串口异常持续 error_grace 就退出
-            if self.ok is False and time.monotonic() - self.last_ok_time > self.error_grace:
-                self.get_logger().error(
-                    f'串口运行中异常（{self.err_text}），停止 RViz 并退出')
-                return False
+            # 已启动后：异常时不立即退出，给串口 recovery_timeout 秒恢复。
+            # 只有异常持续超过该时间才停止 RViz 并退出整个 launch。
+            now = time.monotonic()
+            abnormal = (self.ok is not True or
+                        now - self.last_ok_time > self.recovery_timeout)
+            if abnormal:
+                if self.abnormal_since is None:
+                    self.abnormal_since = now
+                    self.get_logger().warn(
+                        f'串口异常（{self.err_text or "无 /serial_ok"}），'
+                        f'等待 {self.recovery_timeout:.0f}s 看是否恢复，'
+                        f'期间保持 RViz 和规划栈运行')
+                elif now - self.abnormal_since >= self.recovery_timeout:
+                    self.get_logger().error(
+                        f'串口异常已持续 {self.recovery_timeout:.0f}s'
+                        f'（{self.err_text}），停止 RViz 并退出')
+                    return False
+            elif self.abnormal_since is not None:
+                self.get_logger().info('串口已恢复，继续运行')
+                self.abnormal_since = None
         return True
 
 

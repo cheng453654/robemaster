@@ -49,6 +49,10 @@ from arm_kinematics import (
     joints_within_limits, mat_axis_angle, mat_mul, mat_t, mat_vec,
     quat_to_mat, tool_rotation, tool_rotation_align)
 
+# 固件联合限位是硬约束，IK 仍按严格值判断；解不出来就多撒种子找分支，
+# 不通过放宽限位来“凑”一个解。
+IK_SUM_TOLERANCE = 1e-6
+
 
 
 class GraspDemo(Node):
@@ -148,8 +152,13 @@ class GraspDemo(Node):
         # 倍率（JointTrajectoryController 没有“速度”参数，它严格按轨迹里的
         # time_from_start 执行）。运行时可以随时改，下一条轨迹生效：
         #   ros2 param set /arm_task speed_scale 0.5
-        # 上限受 URDF 里关节速度限制（5 rad/s）约束，调太大仿真会跟不上。
-        self.declare_parameter('speed_scale', 1.0)
+        # 仿真里默认直接用 3 倍速；上限 5 倍，再高容易丢跟踪/夹持失效。
+        self.declare_parameter('speed_scale', 3.0)
+        # 插入摆臂分支搜索次数。规划时间不压缩，找不到解就多试。
+        self.declare_parameter('insert_ik_attempts', 300)
+        # 高速抬升时物体物理响应会滞后于手臂，check_grasped 等物体位姿
+        # 跟上来的最长时间（秒）。
+        self.declare_parameter('object_settle_timeout', 4.0)
 
         # ---- 插入（把夹住的目标套到 part4 立柱上）用的参数，见 insert()
         self.declare_parameter('insert_x', 0.0)          # 立柱轴线（世界坐标）
@@ -217,6 +226,9 @@ class GraspDemo(Node):
                           self.get_parameter('move_away_dz').value)
         self.move_away_duration = self.get_parameter('move_away_duration').value
 
+        # 最近一次失败的具体原因，arm_task 会把它放进 /task_status，
+        # 图形面板和命令行都能直接看到，而不是只有一句“失败”。
+        self.last_failure = None
         self.joint_positions = {}
         self.object_pose = None
         self.object_quat = None
@@ -304,6 +316,12 @@ class GraspDemo(Node):
                 f'{q.x:.5f},{q.y:.5f},{q.z:.5f},{q.w:.5f}\n')
 
     # ------------------------------------------------------------------ 工具
+    def _fail(self, reason):
+        """记录失败原因并返回 False，供 insert() 的各条退出路径共用。"""
+        self.last_failure = reason
+        self.get_logger().error(f'失败原因：{reason}')
+        return False
+
     def wait_for_ready(self, timeout=120.0):
         start = time.time()
         while time.time() - start < timeout:
@@ -357,7 +375,7 @@ class GraspDemo(Node):
         # 固件联合限位（主要防 link3 射线向上）
         for (a, b), (lo, hi) in JOINT_SUM_LIMITS.items():
             s = q[a] + q[b]
-            if s < lo - 1e-6 or s > hi + 1e-6:
+            if s < lo - IK_SUM_TOLERANCE or s > hi + IK_SUM_TOLERANCE:
                 if not quiet:
                     self.get_logger().error(
                         f'IK 结果超出联合限位: {ARM_JOINT_NAMES[a]} + '
@@ -369,7 +387,7 @@ class GraspDemo(Node):
             return None
         return q
 
-    def solve_ik_search(self, position, rotation, prefer, tries=60):
+    def solve_ik_search(self, position, rotation, prefer, tries=300):
         """先按 prefer 分支解；解不出来（超限/不收敛）再随机撒种子找合法分支。
 
         整臂从 -y 一侧摆到 +y 一侧时，IK 从"当前位形"出发会收敛到一个
@@ -416,7 +434,7 @@ class GraspDemo(Node):
             s = float(self.get_parameter('speed_scale').value)
         except Exception:
             return 1.0
-        return max(0.1, min(3.0, s))
+        return max(0.1, min(5.0, s))
 
     def duration(self, base):
         """把调好的基础时长按速度倍率换算成实际下发的时长。"""
@@ -931,6 +949,16 @@ class GraspDemo(Node):
     def check_grasped(self):
         """看物体位姿，判断口部是否真正脱离了台上的插销。"""
         before = getattr(self, 'object_before', None)
+        if before is not None:
+            # 高速轨迹下手臂先到目标，物体可能还挂在销上/物理响应滞后，
+            # 立即检查会把“正在抬起”误判成失败。给物体一点时间跟上。
+            deadline = time.monotonic() + float(
+                self.get_parameter('object_settle_timeout').value)
+            while time.monotonic() < deadline:
+                if self.object_pose is not None \
+                        and self.object_pose[2] - before[2] >= 0.005:
+                    break
+                self.spin_for(0.05)
         after = self.object_pose
         self.get_logger().info(f'抓取后物体位姿: {after}')
         if before is None or after is None:
@@ -985,7 +1013,9 @@ class GraspDemo(Node):
         全部判定都基于 Gazebo 真值位姿 / 关节正解，不依赖"控制器说到了"
         或"时间到了"。
         """
+        self.last_failure = None
         if not self.wait_for_ready():
+            self.last_failure = '等待控制器 /joint_states 超时'
             return False
 
         # ---- 1. 立柱位姿：柱顶 P、轴线 a（单位向量，指向销尖）
@@ -1048,13 +1078,14 @@ class GraspDemo(Node):
             self.get_logger().warn('    抬高规划失败')
         if not self.wait_tcp(p_high, 0.006, 8.0):
             self.get_logger().warn('    抬高没完全到位，补发关节目标')
-            q_high = self.solve_ik(p_high, R_cur, q_now)
+            q_high = self.solve_ik_search(p_high, R_cur, q_now, tries=300)
             if q_high is None or not self.send_arm_goal(q_high, 1.5):
-                self.get_logger().error('    抬不到横摆高度，插入中止')
-                return False
+                return self._fail(
+                    f'抬不到横摆高度 z={p_high[2]:.3f}：IK 无解或轨迹被控制器拒绝')
             if not self.wait_tcp(p_high, 0.008, 8.0):
-                self.get_logger().error('    抬不到横摆高度，插入中止')
-                return False
+                off = math.dist(self.tcp_now(), p_high)
+                return self._fail(
+                    f'抬不到横摆高度 z={p_high[2]:.3f}：TCP 仍差 {off * 1000:.1f} mm')
 
         # 抬升中物体可能在爪里又滑了一点，按最新状态重新反算夹持关系
         p_cur, R_cur, d_tool, v_tool = self.grasp_offsets()
@@ -1076,39 +1107,50 @@ class GraspDemo(Node):
         rng = random.Random(20261116)
         q_far = None
         best_span = None
-        for attempt in range(20):
+        ik_fail = 0
+        path_fail = 0
+        attempts = int(self.get_parameter('insert_ik_attempts').value)
+        for attempt in range(attempts):
             if attempt == 0:
                 candidate = self.solve_ik_search(p_far, R_insert, q_start)
             else:
                 seed = [rng.uniform(lo, hi) for _, _, _, _, (lo, hi) in ARM_JOINTS]
                 candidate = self.solve_ik(p_far, R_insert, seed, quiet=True)
             if candidate is None:
+                ik_fail += 1
                 continue
             span = max(abs(x - y) for x, y in zip(candidate, q_start))
             if best_span is not None and span >= best_span:
                 continue
             if self.plan_cartesian_line(p_far, p_final, R_insert, candidate) is None:
+                path_fail += 1
                 continue
             q_far, best_span = candidate, span
         if q_far is None:
-            self.get_logger().error('找不到能沿立柱轴线插进去的合法位形，插入中止')
-            return False
+            return self._fail(
+                '找不到能沿立柱轴线插进去的合法位形：'
+                f'p_far=({p_far[0]:+.3f}, {p_far[1]:+.3f}, {p_far[2]:+.3f})，'
+                f'p_final=({p_final[0]:+.3f}, {p_final[1]:+.3f}, {p_final[2]:+.3f})；'
+                f'{attempts} 个候选分支中 {ik_fail} 个在 p_far 处 IK 无解，'
+                f'{path_fail} 个无法完成 p_far→p_final 的笛卡尔下降'
+                '（关节限位/联合限位/碰撞约束）')
 
         self.get_logger().info(
             f'[插入 2/5] 摆到立柱正前方 ({p_far[0]:.3f}, {p_far[1]:.3f}, {p_far[2]:.3f})'
             f'（沿轴线退 {approach_dz * 1000:.0f} mm）')
         if not self.send_arm_goal(q_far, self.get_parameter('insert_swing_duration').value):
-            self.get_logger().error('    摆臂轨迹被拒绝，插入中止')
-            return False
+            return self._fail(
+                f'摆臂到立柱正前方 ({p_far[0]:+.3f}, {p_far[1]:+.3f}, '
+                f'{p_far[2]:+.3f}) 的轨迹被控制器拒绝')
         if not self.wait_tcp(p_far, 0.01, 12.0):
             self.get_logger().warn('    没到立柱正前方，补发一次关节目标')
             if not self.send_arm_goal(q_far, 2.0) \
                     or not self.wait_tcp(p_far, 0.012, 10.0):
                 off = math.dist(self.tcp_now(), p_far)
-                self.get_logger().error(
-                    f'    摆臂两次都没到位（离目标 {off * 1000:.0f} mm），'
-                    '插入中止')
-                return False
+                return self._fail(
+                    f'摆臂两次都没到立柱正前方：TCP 离目标 '
+                    f'({p_far[0]:+.3f}, {p_far[1]:+.3f}, {p_far[2]:+.3f}) '
+                    f'仍差 {off * 1000:.0f} mm')
 
         # ---- 3. 闭环对准：用实测物体位姿检查"杯口轴线是否对准立柱轴线"
         lat_tol = self.get_parameter('insert_align_tolerance').value
@@ -1164,12 +1206,11 @@ class GraspDemo(Node):
             # 注意：判定条件还有一条“口部必须高于柱顶 20 mm”。之前这里只报
             # 横向/偏角，物体已经被别的实例插到柱上（口部 -100 mm）时，
             # 日志会写成“横向/偏角超限”，看起来像 URDF/IK 问题，实际不是。
-            self.get_logger().error(
-                f'❌ 对准失败（横向 {lat_err * 1000:.1f} mm / 容差 '
+            return self._fail(
+                f'对准失败：横向 {lat_err * 1000:.1f} mm / 容差 '
                 f'{lat_tol * 1000:.0f} mm，口部偏角 {math.degrees(ang_err):.1f}° / '
                 f'容差 {math.degrees(ang_tol):.1f}°，口部离柱顶 '
-                f'{mouth_clear * 1000:.0f} mm / 需 ≥20 mm），直插会撞立柱，中止')
-            return False
+                f'{mouth_clear * 1000:.0f} mm / 需 ≥20 mm；直插会撞立柱')
 
         # ---- 4. 沿立柱轴线走笛卡尔直线直插（姿态全程不变）
         p_cur, R_cur = self.tcp_frame_now()
@@ -1185,16 +1226,20 @@ class GraspDemo(Node):
         if not self.send_cartesian_line(
                 p_cur, p_final, R_insert,
                 self.get_parameter('insert_down_duration').value, q_now, 'insert_down'):
-            self.get_logger().error('    沿轴线插入规划失败，插入中止')
-            return False
+            return self._fail(
+                '沿立柱轴线插入的笛卡尔路径规划失败：'
+                f'起点 ({p_cur[0]:+.3f}, {p_cur[1]:+.3f}, {p_cur[2]:+.3f}) → '
+                f'终点 ({p_final[0]:+.3f}, {p_final[1]:+.3f}, {p_final[2]:+.3f})'
+                '，路点 IK 超限或轨迹被拒绝')
         if not self.wait_tcp(p_final, 0.004, 8.0):
             self.get_logger().warn('    没插到底，补发终点关节目标')
             q_final = self.solve_ik(p_final, R_insert, q_now)
             if q_final is None or not self.send_arm_goal(q_final, 1.5) \
                     or not self.wait_tcp(p_final, 0.005, 8.0):
-                self.get_logger().error(
-                    '    ❌ 降不到底（口沿多半卡在柱顶），先不松爪，插入中止')
-                return False
+                off = math.dist(self.tcp_now(), p_final)
+                return self._fail(
+                    f'降不到底：TCP 离目标仍差 {off * 1000:.0f} mm'
+                    '（口沿多半卡在柱顶，已保持夹爪闭合等待处理）')
 
         # 套到底验证：用实测物体位姿看轴向深度、横向偏差、口部偏角
         seat_lat = self.get_parameter('insert_seat_lateral_tol').value
@@ -1217,9 +1262,12 @@ class GraspDemo(Node):
                 f'口部偏角 {ang:.1f}°')
             if off > seat_lat or depth > pin_dz + seat_dep \
                     or ang > math.degrees(ang_tol):
-                self.get_logger().error(
-                    '❌ 没套到底（口沿卡住或偏了），先不松爪，插入中止')
-                return False
+                return self._fail(
+                    f'没套到底：横向 {off * 1000:.1f} mm / 容差 '
+                    f'{seat_lat * 1000:.1f} mm，轴向 {depth * 1000:+.1f} mm / '
+                    f'允许 ≤{(pin_dz + seat_dep) * 1000:+.1f} mm，'
+                    f'口部偏角 {ang:.1f}° / 容差 {math.degrees(ang_tol):.1f}°'
+                    '（口沿卡住或偏了，先不松爪）')
         else:
             self.get_logger().warn('    没有实时物体位姿，无法验证套入深度')
 
@@ -1233,10 +1281,12 @@ class GraspDemo(Node):
         self.send_gripper_goal(self.open_angle, 1.0)
         opened = self.wait_gripper(self.open_angle, 0.05, 3.0)
         if not opened:
-            self.get_logger().error(
-                '夹爪没有确认张开，先不后撤（避免把目标带下来）；'
-                '目标已插到底，磁铁会保持吸合')
-            return False
+            g1 = self.joint_positions.get('gripper_joint1')
+            g2 = self.joint_positions.get('gripper_joint2')
+            return self._fail(
+                '夹爪没有确认张开，先不后撤（避免把目标带下来）：'
+                f'目标 {self.open_angle:.3f}/{ -self.open_angle:.3f} rad，'
+                f'实测 {g1}/{g2} rad；目标已插到底，磁铁会保持吸合')
         p_cur = self.tcp_now()
         q_now = [self.joint_positions[n] for n in ARM_JOINT_NAMES]
         retreat = self.get_parameter('insert_retreat').value
@@ -1273,8 +1323,9 @@ class GraspDemo(Node):
                 break
             self.wait_settle(0.1)
         if C_now is None:
-            self.get_logger().warn('没有收到新鲜的物体位姿，无法判定插入结果')
-            return False
+            return self._fail(
+                '没有收到新鲜的物体位姿，无法判定插入结果'
+                '（检查 /world/rm_robot_world/pose/info 桥接和 object_pose_max_age）')
         d = tuple(C_now[i] - P[i] for i in range(3))
         depth, off = along(d), lateral(d)
         self.get_logger().info(
@@ -1283,10 +1334,11 @@ class GraspDemo(Node):
         if off < 0.012 and depth < pin_dz + 0.02:
             self.get_logger().info('✅ 插入成功：目标已套在立柱上')
             return True
-        self.get_logger().error(
-            f'❌ 插入失败：目标离轴线 {off * 1000:.1f} mm、轴向 {depth * 1000:+.1f} mm，'
-            '多半没套进去或被带走了')
-        return False
+        return self._fail(
+            f'退出后目标不在立柱上：离轴线 {off * 1000:.1f} mm'
+            f'（要求 <12.0 mm），轴向 {depth * 1000:+.1f} mm'
+            f'（要求 <{(pin_dz + 0.02) * 1000:+.1f} mm），'
+            '多半没套进去或被后撤带走了')
 
 
 def main():
