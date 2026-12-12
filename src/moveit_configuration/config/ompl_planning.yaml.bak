@@ -1,0 +1,52 @@
+# OMPL 规划器配置。
+#
+# 默认用 RRT*：会持续优化路径长度，减少 RRTConnect 那种随机绕圈。
+# 想换更快的 RRTConnect 或适合静态场景重复规划的 PRM，可以改
+# default_planner_config，或在 MotionPlanRequest 里指定 planner_id。
+planning_plugins:
+  - ompl_interface/OMPLPlanner
+
+# 对 RRTConnect 的路径做捷径简化，减少绕圈
+simplify_solutions: true
+
+# 注意：MoveIt 的 ompl 节点要求这两个参数是空格分隔的字符串，
+# 不是 YAML 列表（写成列表会报 request_adapters has invalid type）。
+request_adapters: >-
+  default_planner_request_adapters/ResolveConstraintFrames
+  default_planner_request_adapters/ValidateWorkspaceBounds
+  default_planner_request_adapters/FixWorkspaceBounds
+  default_planner_request_adapters/CheckStartStateBounds
+  default_planner_request_adapters/FixStartStateBounds
+  default_planner_request_adapters/CheckStartStateCollision
+  default_planner_request_adapters/FixStartStateCollision
+  default_planner_request_adapters/FixStartStatePathConstraints
+
+response_adapters: >-
+  default_planner_response_adapters/AddTimeOptimalParameterization
+  default_planner_response_adapters/ValidateSolution
+  default_planner_response_adapters/DisplayMotionPath
+
+planner_configs:
+  RRTstar:
+    type: geometric::RRTstar
+    range: 0.1
+    goal_bias: 0.05
+    delay_improvement: 0.1
+    batch_size: 100
+    prune_threshold: 0.05
+  RRTConnect:
+    type: geometric::RRTConnect
+    range: 0.1
+  PRM:
+    type: geometric::PRM
+    range: 0.1
+    max_nearest_neighbors: 10
+
+arm:
+  default_planner_config: RRTConnect
+  planner_configs:
+    - RRTstar
+    - RRTConnect
+    - PRM
+  projection_evaluator: joints(joint1,joint2)
+  longest_valid_segment_fraction: 0.005
