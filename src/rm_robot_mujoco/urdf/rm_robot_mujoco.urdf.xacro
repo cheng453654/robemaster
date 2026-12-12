@@ -1,0 +1,89 @@
+<?xml version="1.0"?>
+<robot name="my_robot" xmlns:xacro="http://www.ros.org/wiki/xacro">
+    <!-- MuJoCo 仿真用的机器人描述。
+
+         和 moveit_configuration/config/my_robot.urdf.xacro 的区别只有
+         ros2_control 硬件插件：这里换成 mujoco_ros2_control/MujocoSystemInterface，
+         并传入运行时生成的 MJCF 场景路径。机械臂/夹爪的 link、joint 名称
+         和几何完全沿用 rm_robot_description，MoveIt 配置可以直接复用。 -->
+
+    <xacro:arg name="mujoco_model_path" default=""/>
+    <xacro:arg name="headless" default="false"/>
+    <xacro:arg name="sim_speed_factor" default="1.0"/>
+
+    <!-- 机械臂：base_link -> link1 -> ... -> link5 -> gripper_plate -->
+    <xacro:include filename="$(find rm_robot_description)/urdf/arm.urdf.xacro"/>
+
+    <!-- 末端夹爪：所有 link/joint 带 gripper_ 前缀 -->
+    <xacro:include filename="$(find rm_robot_description)/urdf/gripper.urdf.xacro"/>
+
+    <!-- 世界坐标系 -> base_link。MuJoCo 里 base_link 是焊接在世界上的，
+         这里加 world 固定关节让 robot_state_publisher 也能发出完整 TF。 -->
+    <link name="world"/>
+    <joint name="world_to_base" type="fixed">
+        <parent link="world"/>
+        <child link="base_link"/>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+
+    <!-- 夹爪安装关节（与 rm_robot_description/urdf/my_robot.urdf.xacro 一致） -->
+    <joint name="gripper_mount" type="fixed">
+        <parent link="gripper_plate"/>
+        <child link="${prefix}base_link"/>
+        <origin xyz="0 0 ${gripper_lift + 0.0599}" rpy="0 0 0"/>
+    </joint>
+
+    <ros2_control name="MujocoSystem" type="system">
+        <hardware>
+            <plugin>mujoco_ros2_control/MujocoSystemInterface</plugin>
+            <param name="mujoco_model">$(arg mujoco_model_path)</param>
+            <param name="sim_speed_factor">$(arg sim_speed_factor)</param>
+            <param name="headless">$(arg headless)</param>
+            <!-- MJCF 里的 keyframe：base_pose + 夹爪半开 + 目标在台面 -->
+            <param name="initial_keyframe">home</param>
+        </hardware>
+
+        <joint name="joint1">
+            <command_interface name="position"/>
+            <state_interface name="position"/>
+            <state_interface name="velocity"/>
+        </joint>
+        <joint name="joint2">
+            <command_interface name="position"/>
+            <state_interface name="position"/>
+            <state_interface name="velocity"/>
+        </joint>
+        <joint name="joint3">
+            <command_interface name="position"/>
+            <state_interface name="position"/>
+            <state_interface name="velocity"/>
+        </joint>
+        <joint name="joint4">
+            <command_interface name="position"/>
+            <state_interface name="position"/>
+            <state_interface name="velocity"/>
+        </joint>
+        <joint name="joint5">
+            <command_interface name="position"/>
+            <state_interface name="position"/>
+            <state_interface name="velocity"/>
+        </joint>
+        <joint name="joint6">
+            <command_interface name="position"/>
+            <state_interface name="position"/>
+            <state_interface name="velocity"/>
+        </joint>
+
+        <!-- MoveIt/控制器只下发 gripper_joint1；MJCF 里 joint2 由
+             equality 约束 q2 = -q1 跟随。 -->
+        <joint name="gripper_joint1">
+            <command_interface name="position"/>
+            <state_interface name="position"/>
+            <state_interface name="velocity"/>
+        </joint>
+        <joint name="gripper_joint2">
+            <state_interface name="position"/>
+            <state_interface name="velocity"/>
+        </joint>
+    </ros2_control>
+</robot>

@@ -1,0 +1,7 @@
+venv/
+models/
+tb/
+frames/
+__pycache__/
+*.log
+scene_rl.xml

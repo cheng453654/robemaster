@@ -1,0 +1,16 @@
+# Str3D 目标杯初始位姿（每次 launch 前可按需修改；也可复制到任意路径后用
+# OBJECT_POSE_FILE=/path/to/object_pose.yaml 传给 launch）。
+#
+# x/y/z 是目标中心的初始世界坐标，单位 m。支撑台面会自动跟着目标
+# 移动：台面上表面 = z - 0.075（杯底），下表面落在地面，所以 z 需
+# 大于约 0.08；x/y 只受机械臂工作空间限制。
+# roll/pitch/yaw 是 URDF 约定 R = Rz(yaw) * Ry(pitch) * Rx(roll)，单位 deg。
+# 默认 roll=180° 表示杯口朝下。抓取/立柱插入演示假定杯口朝下，
+# 一般只建议改 yaw（绕竖直轴转杯子），改 roll/pitch 会让杯子倾斜，
+# 演示可能抓不住或插不进。
+x: 0.0
+y: -0.45
+z: 0.225
+roll_deg: 180.0
+pitch_deg: 0.0
+yaw_deg: 0.0

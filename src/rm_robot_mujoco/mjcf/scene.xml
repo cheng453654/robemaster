@@ -1,0 +1,742 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  RM 机械臂 + 夹爪 + 台子 + Str3D 目标 + part4 工装的 MuJoCo 场景。
+
+  @RM@ 由 launch 在运行时替换成 rm_robot_description 的 share 目录，
+  这样仓库里不需要写死绝对路径。
+
+  坐标系约定和 Gazebo 世界一致：
+    - base_link 固定在原点，z 轴向上；
+    - 台子在 (0, -0.45)，台面高 0.15 m；
+    - Str3D 目标中心 (0, -0.45, 0.225)，细口朝下；
+    - part4 工装在 (0, +0.30, 0.40)，立柱朝上。
+
+  碰撞分组（bitmask）：
+    arm/finger  contype=1 conaffinity=6  -> 只和环境(4)、目标(2)碰撞
+    target      contype=2 conaffinity=5  -> 只和手臂(1)、环境(4)碰撞
+    environment contype=4 conaffinity=7  -> 和手臂(1)、目标(2)、环境(4)碰撞
+  这样手臂各连杆之间、夹爪两指之间不会自碰撞，和 Gazebo 里
+  selfCollide=false 的行为一致。
+-->
+<mujoco model="rm_robot_mujoco">
+  <compiler angle="radian" autolimits="true"/>
+
+  <option timestep="0.002" integrator="implicitfast" gravity="0 0 -9.81" iterations="200" noslip_iterations="10"/>
+
+  <statistic center="0 0 0.45" extent="1.4"/>
+
+  <visual>
+    <headlight diffuse="0.7 0.7 0.7" ambient="0.16 0.16 0.16" specular="0.1 0.1 0.1"/>
+    <rgba haze="0.15 0.25 0.35 1"/>
+    <global azimuth="120" elevation="-20"/>
+  </visual>
+
+  <asset>
+    <texture type="skybox" builtin="gradient" rgb1="0.30 0.50 0.70" rgb2="0 0 0"
+             width="512" height="3072"/>
+    <texture type="2d" name="groundplane" builtin="checker" mark="edge"
+             rgb1="0.25 0.28 0.30" rgb2="0.12 0.14 0.16" markrgb="0.8 0.8 0.8"
+             width="300" height="300"/>
+    <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="6 6"/>
+
+    <material name="arm_orange" rgba="0.85 0.45 0.18 1"/>
+    <material name="arm_grey" rgba="0.50 0.50 0.52 1"/>
+    <material name="arm_white" rgba="0.90 0.90 0.92 1"/>
+    <material name="gripper_orange" rgba="0.91 0.49 0.20 1"/>
+    <material name="gripper_grey" rgba="0.36 0.40 0.46 1"/>
+    <material name="object_blue" rgba="0.20 0.42 0.75 1"/>
+    <material name="table_wood" rgba="0.52 0.42 0.28 1"/>
+    <material name="metal" rgba="0.75 0.75 0.78 1"/>
+    <material name="part4_brass" rgba="0.85 0.55 0.15 1"/>
+
+    <!-- 机械臂合并视觉网格（单位 m，面数较高，只用于显示） -->
+    <mesh name="base_visual"   file="@PKG@/meshes/arm/base_visual.stl"/>
+    <mesh name="link1_visual"  file="@PKG@/meshes/arm/link1_visual.stl"/>
+    <mesh name="link2_visual"  file="@PKG@/meshes/arm/link2_visual.stl"/>
+    <mesh name="link3_visual"  file="@PKG@/meshes/arm/link3_visual.stl"/>
+    <mesh name="link4_visual"  file="@PKG@/meshes/arm/link4_visual.stl"/>
+    <mesh name="link5_visual"  file="@PKG@/meshes/arm/link5_visual.stl"/>
+
+    <!-- 夹爪零件（单位 mm，scale=0.001） -->
+    <mesh name="plate_068" file="@RM@/meshes/part_068_-.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_069" file="@RM@/meshes/part_069_-.stl" scale="0.001 0.001 0.001"/>
+
+    <mesh name="gbase_001" file="@RM@/meshes/part_001_DM-J4310P-2EC-V1.1.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="gbase_002" file="@RM@/meshes/part_002_-_-1.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="gbase_009" file="@RM@/meshes/part_009_-_-1.stl" scale="0.001 0.001 0.001"/>
+
+    <mesh name="finger1_a" file="@RM@/meshes/part_003_-_-2.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="finger1_b" file="@RM@/meshes/part_008_-_-2.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="finger1_c" file="@RM@/meshes/part_006_-_-2.stl" scale="0.001 0.001 0.001"/>
+
+    <mesh name="finger2_a" file="@RM@/meshes/part_005_-_-2.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="finger2_b" file="@RM@/meshes/part_004_-_-2.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="finger2_c" file="@RM@/meshes/part_007_-_-2.stl" scale="0.001 0.001 0.001"/>
+
+    <!-- 凸分解碰撞件（由 coacd 生成，见 scripts/decompose_collision_meshes.py） -->
+    <mesh name="finger1_a_00" file="@PKG@/meshes/collision/fingers/finger1_a_00.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger1_a_01" file="@PKG@/meshes/collision/fingers/finger1_a_01.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger1_a_02" file="@PKG@/meshes/collision/fingers/finger1_a_02.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger1_a_03" file="@PKG@/meshes/collision/fingers/finger1_a_03.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger1_b_00" file="@PKG@/meshes/collision/fingers/finger1_b_00.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger1_b_01" file="@PKG@/meshes/collision/fingers/finger1_b_01.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger1_b_02" file="@PKG@/meshes/collision/fingers/finger1_b_02.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger1_b_03" file="@PKG@/meshes/collision/fingers/finger1_b_03.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger1_b_04" file="@PKG@/meshes/collision/fingers/finger1_b_04.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger1_b_05" file="@PKG@/meshes/collision/fingers/finger1_b_05.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger1_c_00" file="@PKG@/meshes/collision/fingers/finger1_c_00.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger1_c_01" file="@PKG@/meshes/collision/fingers/finger1_c_01.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger1_c_02" file="@PKG@/meshes/collision/fingers/finger1_c_02.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger1_c_03" file="@PKG@/meshes/collision/fingers/finger1_c_03.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger2_a_00" file="@PKG@/meshes/collision/fingers/finger2_a_00.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger2_a_01" file="@PKG@/meshes/collision/fingers/finger2_a_01.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger2_a_02" file="@PKG@/meshes/collision/fingers/finger2_a_02.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger2_a_03" file="@PKG@/meshes/collision/fingers/finger2_a_03.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger2_b_00" file="@PKG@/meshes/collision/fingers/finger2_b_00.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger2_b_01" file="@PKG@/meshes/collision/fingers/finger2_b_01.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger2_b_02" file="@PKG@/meshes/collision/fingers/finger2_b_02.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger2_c_00" file="@PKG@/meshes/collision/fingers/finger2_c_00.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger2_c_01" file="@PKG@/meshes/collision/fingers/finger2_c_01.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger2_c_02" file="@PKG@/meshes/collision/fingers/finger2_c_02.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger2_c_03" file="@PKG@/meshes/collision/fingers/finger2_c_03.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger2_c_04" file="@PKG@/meshes/collision/fingers/finger2_c_04.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="finger2_c_05" file="@PKG@/meshes/collision/fingers/finger2_c_05.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_068_00" file="@PKG@/meshes/collision/plate/plate_068_00.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_068_01" file="@PKG@/meshes/collision/plate/plate_068_01.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_068_02" file="@PKG@/meshes/collision/plate/plate_068_02.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_068_03" file="@PKG@/meshes/collision/plate/plate_068_03.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_068_04" file="@PKG@/meshes/collision/plate/plate_068_04.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_068_05" file="@PKG@/meshes/collision/plate/plate_068_05.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_068_06" file="@PKG@/meshes/collision/plate/plate_068_06.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_068_07" file="@PKG@/meshes/collision/plate/plate_068_07.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_068_08" file="@PKG@/meshes/collision/plate/plate_068_08.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_068_09" file="@PKG@/meshes/collision/plate/plate_068_09.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_069_00" file="@PKG@/meshes/collision/plate/plate_069_00.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_069_01" file="@PKG@/meshes/collision/plate/plate_069_01.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_069_02" file="@PKG@/meshes/collision/plate/plate_069_02.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_069_03" file="@PKG@/meshes/collision/plate/plate_069_03.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_069_04" file="@PKG@/meshes/collision/plate/plate_069_04.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_069_05" file="@PKG@/meshes/collision/plate/plate_069_05.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_069_06" file="@PKG@/meshes/collision/plate/plate_069_06.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_069_07" file="@PKG@/meshes/collision/plate/plate_069_07.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_069_08" file="@PKG@/meshes/collision/plate/plate_069_08.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="plate_069_09" file="@PKG@/meshes/collision/plate/plate_069_09.obj" scale="0.001 0.001 0.001"/>
+    <mesh name="part4_collision_01" file="@PKG@/meshes/collision/part4/part4_collision_01.obj" scale="1 1 1"/>
+    <mesh name="part4_collision_02" file="@PKG@/meshes/collision/part4/part4_collision_02.obj" scale="1 1 1"/>
+    <mesh name="part4_collision_03" file="@PKG@/meshes/collision/part4/part4_collision_03.obj" scale="1 1 1"/>
+    <mesh name="part4_collision_04" file="@PKG@/meshes/collision/part4/part4_collision_04.obj" scale="1 1 1"/>
+    <mesh name="part4_collision_05" file="@PKG@/meshes/collision/part4/part4_collision_05.obj" scale="1 1 1"/>
+
+    <!-- 目标/工装 -->
+    <mesh name="str3d_visual"    file="@RM@/models/str3d_object/meshes/Str3D_bbox_center.obj"/>
+    <mesh name="part4_visual"    file="@RM@/models/part4_object/meshes/part4_bbox_center.obj"/>
+    <mesh name="str3d_00" file="@PKG@/meshes/collision/str3d/str3d_00.obj" scale="1 1 1"/>
+    <mesh name="str3d_01" file="@PKG@/meshes/collision/str3d/str3d_01.obj" scale="1 1 1"/>
+    <mesh name="str3d_02" file="@PKG@/meshes/collision/str3d/str3d_02.obj" scale="1 1 1"/>
+    <mesh name="str3d_03" file="@PKG@/meshes/collision/str3d/str3d_03.obj" scale="1 1 1"/>
+    <mesh name="str3d_04" file="@PKG@/meshes/collision/str3d/str3d_04.obj" scale="1 1 1"/>
+    <mesh name="str3d_05" file="@PKG@/meshes/collision/str3d/str3d_05.obj" scale="1 1 1"/>
+    <mesh name="str3d_06" file="@PKG@/meshes/collision/str3d/str3d_06.obj" scale="1 1 1"/>
+    <mesh name="str3d_07" file="@PKG@/meshes/collision/str3d/str3d_07.obj" scale="1 1 1"/>
+    <mesh name="str3d_08" file="@PKG@/meshes/collision/str3d/str3d_08.obj" scale="1 1 1"/>
+    <mesh name="str3d_09" file="@PKG@/meshes/collision/str3d/str3d_09.obj" scale="1 1 1"/>
+    <mesh name="str3d_10" file="@PKG@/meshes/collision/str3d/str3d_10.obj" scale="1 1 1"/>
+    <mesh name="str3d_11" file="@PKG@/meshes/collision/str3d/str3d_11.obj" scale="1 1 1"/>
+    <mesh name="str3d_12" file="@PKG@/meshes/collision/str3d/str3d_12.obj" scale="1 1 1"/>
+    <mesh name="str3d_13" file="@PKG@/meshes/collision/str3d/str3d_13.obj" scale="1 1 1"/>
+    <mesh name="str3d_14" file="@PKG@/meshes/collision/str3d/str3d_14.obj" scale="1 1 1"/>
+    <mesh name="str3d_15" file="@PKG@/meshes/collision/str3d/str3d_15.obj" scale="1 1 1"/>
+    <mesh name="str3d_16" file="@PKG@/meshes/collision/str3d/str3d_16.obj" scale="1 1 1"/>
+    <mesh name="str3d_17" file="@PKG@/meshes/collision/str3d/str3d_17.obj" scale="1 1 1"/>
+    <mesh name="str3d_18" file="@PKG@/meshes/collision/str3d/str3d_18.obj" scale="1 1 1"/>
+    <mesh name="str3d_19" file="@PKG@/meshes/collision/str3d/str3d_19.obj" scale="1 1 1"/>
+    <mesh name="str3d_20" file="@PKG@/meshes/collision/str3d/str3d_20.obj" scale="1 1 1"/>
+    <mesh name="str3d_21" file="@PKG@/meshes/collision/str3d/str3d_21.obj" scale="1 1 1"/>
+    <mesh name="str3d_22" file="@PKG@/meshes/collision/str3d/str3d_22.obj" scale="1 1 1"/>
+    <mesh name="str3d_23" file="@PKG@/meshes/collision/str3d/str3d_23.obj" scale="1 1 1"/>
+    <mesh name="str3d_24" file="@PKG@/meshes/collision/str3d/str3d_24.obj" scale="1 1 1"/>
+    <mesh name="str3d_25" file="@PKG@/meshes/collision/str3d/str3d_25.obj" scale="1 1 1"/>
+    <mesh name="str3d_26" file="@PKG@/meshes/collision/str3d/str3d_26.obj" scale="1 1 1"/>
+    <mesh name="str3d_27" file="@PKG@/meshes/collision/str3d/str3d_27.obj" scale="1 1 1"/>
+    <mesh name="str3d_28" file="@PKG@/meshes/collision/str3d/str3d_28.obj" scale="1 1 1"/>
+    <mesh name="str3d_29" file="@PKG@/meshes/collision/str3d/str3d_29.obj" scale="1 1 1"/>
+    <mesh name="str3d_30" file="@PKG@/meshes/collision/str3d/str3d_30.obj" scale="1 1 1"/>
+    <mesh name="str3d_31" file="@PKG@/meshes/collision/str3d/str3d_31.obj" scale="1 1 1"/>
+    <mesh name="str3d_32" file="@PKG@/meshes/collision/str3d/str3d_32.obj" scale="1 1 1"/>
+    <mesh name="str3d_33" file="@PKG@/meshes/collision/str3d/str3d_33.obj" scale="1 1 1"/>
+    <mesh name="str3d_34" file="@PKG@/meshes/collision/str3d/str3d_34.obj" scale="1 1 1"/>
+    <mesh name="str3d_35" file="@PKG@/meshes/collision/str3d/str3d_35.obj" scale="1 1 1"/>
+    <mesh name="str3d_36" file="@PKG@/meshes/collision/str3d/str3d_36.obj" scale="1 1 1"/>
+    <mesh name="str3d_37" file="@PKG@/meshes/collision/str3d/str3d_37.obj" scale="1 1 1"/>
+    <mesh name="str3d_38" file="@PKG@/meshes/collision/str3d/str3d_38.obj" scale="1 1 1"/>
+    <mesh name="str3d_39" file="@PKG@/meshes/collision/str3d/str3d_39.obj" scale="1 1 1"/>
+    <mesh name="str3d_40" file="@PKG@/meshes/collision/str3d/str3d_40.obj" scale="1 1 1"/>
+    <mesh name="str3d_41" file="@PKG@/meshes/collision/str3d/str3d_41.obj" scale="1 1 1"/>
+    <mesh name="str3d_42" file="@PKG@/meshes/collision/str3d/str3d_42.obj" scale="1 1 1"/>
+    <mesh name="str3d_43" file="@PKG@/meshes/collision/str3d/str3d_43.obj" scale="1 1 1"/>
+    <mesh name="str3d_44" file="@PKG@/meshes/collision/str3d/str3d_44.obj" scale="1 1 1"/>
+    <mesh name="str3d_45" file="@PKG@/meshes/collision/str3d/str3d_45.obj" scale="1 1 1"/>
+    <mesh name="str3d_46" file="@PKG@/meshes/collision/str3d/str3d_46.obj" scale="1 1 1"/>
+    <mesh name="str3d_47" file="@PKG@/meshes/collision/str3d/str3d_47.obj" scale="1 1 1"/>
+    <mesh name="str3d_48" file="@PKG@/meshes/collision/str3d/str3d_48.obj" scale="1 1 1"/>
+    <mesh name="str3d_49" file="@PKG@/meshes/collision/str3d/str3d_49.obj" scale="1 1 1"/>
+    <mesh name="str3d_50" file="@PKG@/meshes/collision/str3d/str3d_50.obj" scale="1 1 1"/>
+    <mesh name="str3d_51" file="@PKG@/meshes/collision/str3d/str3d_51.obj" scale="1 1 1"/>
+    <mesh name="str3d_52" file="@PKG@/meshes/collision/str3d/str3d_52.obj" scale="1 1 1"/>
+    <mesh name="str3d_53" file="@PKG@/meshes/collision/str3d/str3d_53.obj" scale="1 1 1"/>
+    <mesh name="str3d_54" file="@PKG@/meshes/collision/str3d/str3d_54.obj" scale="1 1 1"/>
+    <mesh name="str3d_55" file="@PKG@/meshes/collision/str3d/str3d_55.obj" scale="1 1 1"/>
+    <mesh name="str3d_56" file="@PKG@/meshes/collision/str3d/str3d_56.obj" scale="1 1 1"/>
+    <mesh name="str3d_57" file="@PKG@/meshes/collision/str3d/str3d_57.obj" scale="1 1 1"/>
+    <mesh name="str3d_58" file="@PKG@/meshes/collision/str3d/str3d_58.obj" scale="1 1 1"/>
+    <mesh name="str3d_59" file="@PKG@/meshes/collision/str3d/str3d_59.obj" scale="1 1 1"/>
+    <mesh name="str3d_60" file="@PKG@/meshes/collision/str3d/str3d_60.obj" scale="1 1 1"/>
+    <mesh name="str3d_61" file="@PKG@/meshes/collision/str3d/str3d_61.obj" scale="1 1 1"/>
+    <mesh name="str3d_62" file="@PKG@/meshes/collision/str3d/str3d_62.obj" scale="1 1 1"/>
+    <mesh name="str3d_63" file="@PKG@/meshes/collision/str3d/str3d_63.obj" scale="1 1 1"/>
+  </asset>
+
+  <default>
+    <default class="visual">
+      <geom type="mesh" group="2" contype="0" conaffinity="0"/>
+    </default>
+
+    <!-- 手臂本体碰撞：与目标(bit 2)和环境(bit 4)碰撞 -->
+    <default class="arm_collision">
+      <geom type="cylinder" group="3" contype="1" conaffinity="6"
+            friction="1.5 0.05 0.001" solref="0.004 1" solimp="0.9 0.95 0.001"/>
+    </default>
+
+    <!-- 手指碰撞：摩擦大一些，保证 0.4 kg 目标能夹住 -->
+    <default class="finger_collision">
+      <geom type="mesh" group="3" contype="1" conaffinity="6" condim="4"
+            friction="5.0 2.00 0.001" solref="0.004 2" solimp="0.92 0.96 0.001"/>
+    </default>
+
+    <!-- 台面/地面/工装：静态，和手臂、目标都碰撞 -->
+    <default class="env_collision">
+      <geom group="3" contype="4" conaffinity="7"
+            friction="1.0 0.05 0.001" solref="0.004 1" solimp="0.9 0.95 0.001"/>
+    </default>
+
+    <!-- 可抓取目标 -->
+    <!-- 目标本体摩擦取小值：手指(5.0)与目标接触取两者最大值，仍然
+         是强摩擦；而杯腔与定位销(0.05)接触时取 0.2，可以沿销滑动。 -->
+    <default class="object_collision">
+      <geom type="mesh" group="3" contype="2" conaffinity="5" condim="4"
+            friction="0.20 0.100 0.001" solref="0.004 2" solimp="0.92 0.96 0.001"/>
+    </default>
+
+    <!-- 台面/part4 定位销：低摩擦，让目标沿销滑动 -->
+    <default class="pin_collision">
+      <geom type="mesh" group="3" contype="4" conaffinity="7" condim="3"
+            friction="0.05 0.005 0.0001" solref="0.004 1" solimp="0.9 0.95 0.001"/>
+    </default>
+  </default>
+
+  <worldbody>
+    <light name="sun" pos="1.0 -1.5 2.5" dir="-0.35 0.45 -1" directional="true"
+           diffuse="0.8 0.8 0.8" specular="0.2 0.2 0.2"/>
+
+    <geom name="floor" type="plane" size="0 0 0.05" pos="0 0 0"
+          class="env_collision" material="groundplane"/>
+
+    <!-- ===================== 机械臂 ===================== -->
+    <body name="base_link" pos="0 0 0">
+      <inertial pos="0.00044835 -0.00041607 0.04288612" mass="0.71952468"
+                fullinertia="0.00072125 0.00072386 0.00078745 -0.00001128 0.00000471 -0.00000385"/>
+      <geom name="base_visual" type="mesh" mesh="base_visual" class="visual" material="arm_orange"/>
+      <geom name="base_collision" type="cylinder" size="0.0525 0.03725" pos="0 0 0.0342"
+            class="arm_collision"/>
+
+      <body name="link1" pos="0 0 0.0143">
+        <joint name="joint1" axis="0 0 -1" range="-6.283185307 6.283185307"
+               damping="0.5" frictionloss="0.05"/>
+        <inertial pos="-0.00013194 -0.01594769 0.10877022" mass="0.95462756"
+                  fullinertia="0.00135649 0.00099356 0.00101584 0.00000615 0.00000346 0.00016953"/>
+        <geom name="link1_visual" type="mesh" mesh="link1_visual" class="visual" material="arm_grey"/>
+        <geom name="link1_collision" type="cylinder" size="0.060 0.056"
+              pos="-0.0058 -0.0074 0.1031" class="arm_collision"/>
+
+        <body name="link2" pos="0 -0.00744571 0.1192">
+          <joint name="joint2" axis="0 -1 0" range="-1.7 1.7"
+                 damping="0.5" frictionloss="0.05"/>
+          <inertial pos="0.00012214 -0.01903243 0.33864983" mass="1.25644"
+                    fullinertia="0.02824467 0.02797398 0.00105750 -0.00000353 -0.00001752 0.00092299"/>
+          <geom name="link2_visual" type="mesh" mesh="link2_visual" class="visual" material="arm_white"/>
+          <geom name="link2_collision" type="cylinder" size="0.0525 0.24275"
+                pos="0 -0.0119 0.2203" class="arm_collision"/>
+
+          <body name="link3" pos="0 -0.00475 0.425">
+            <joint name="joint3" axis="0 -1 0" range="-2.9 0.7"
+                   damping="0.5" frictionloss="0.05"/>
+            <inertial pos="-0.05723454 -0.01714186 0.17889538" mass="0.79561146"
+                      fullinertia="0.01920364 0.01931917 0.00138652 0.00005407 0.00195619 -0.00009145"/>
+            <geom name="link3_visual" type="mesh" mesh="link3_visual" class="visual" material="arm_white"/>
+            <geom name="link3_collision" type="cylinder" size="0.0637 0.16685"
+                  pos="-0.0358 -0.0162 0.1389" class="arm_collision"/>
+
+            <body name="link4" pos="-0.071 -0.01667929 0.3138">
+              <joint name="joint4" axis="0 0 1" range="-6.283185307 6.283185307"
+                     damping="0.5" frictionloss="0.05"/>
+              <inertial pos="-0.0001005 -0.06444534 0.09938488" mass="0.56904091"
+                        fullinertia="0.00099369 0.00066560 0.00064840 0.00000236 0.00000294 0.00032449"/>
+              <geom name="link4_visual" type="mesh" mesh="link4_visual" class="visual" material="arm_grey"/>
+              <geom name="link4_collision" type="cylinder" size="0.0571 0.07025"
+                    pos="0.0002 -0.0402 0.0916" quat="0.707105483 0.707108080 0 0"
+                    class="arm_collision"/>
+
+              <body name="link5" pos="0 -0.0942 0.11475">
+                <joint name="joint5" axis="0 1 0" range="-2.1 2.0"
+                       damping="0.5" frictionloss="0.05"/>
+                <inertial pos="0.00010997 0.09079442 0.00139905" mass="0.48983638"
+                          fullinertia="0.00037435 0.00027882 0.00036300 0.00000061 -0.00000261 -0.00000366"/>
+                <geom name="link5_visual" type="mesh" mesh="link5_visual" class="visual" material="arm_white"/>
+                <geom name="link5_collision" type="cylinder" size="0.0467 0.0491"
+                      pos="0 0.0861 0" quat="0.707105483 0.707108080 0 0"
+                      class="arm_collision"/>
+
+                <body name="gripper_plate" pos="0 0.0942 -0.01285">
+                  <joint name="joint6" axis="0 0 1" range="-6.283185307 6.283185307"
+                         damping="0.3" frictionloss="0.02"/>
+                  <inertial pos="0.00000855 -0.00002212 0.04055865" mass="0.08087239"
+                            fullinertia="0.00003225 0.00003222 0.00006204 0.00000001 -0.00000000 -0.00000000"/>
+                  <geom name="plate_visual_068" type="mesh" mesh="plate_068"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="visual" material="gripper_orange"/>
+                  <geom name="plate_visual_069" type="mesh" mesh="plate_069"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="visual" material="gripper_orange"/>
+                  <geom name="plate_068_00" type="mesh" mesh="plate_068_00"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="arm_collision"/>
+                  <geom name="plate_068_01" type="mesh" mesh="plate_068_01"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="arm_collision"/>
+                  <geom name="plate_068_02" type="mesh" mesh="plate_068_02"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="arm_collision"/>
+                  <geom name="plate_068_03" type="mesh" mesh="plate_068_03"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="arm_collision"/>
+                  <geom name="plate_068_04" type="mesh" mesh="plate_068_04"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="arm_collision"/>
+                  <geom name="plate_068_05" type="mesh" mesh="plate_068_05"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="arm_collision"/>
+                  <geom name="plate_068_06" type="mesh" mesh="plate_068_06"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="arm_collision"/>
+                  <geom name="plate_068_07" type="mesh" mesh="plate_068_07"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="arm_collision"/>
+                  <geom name="plate_068_08" type="mesh" mesh="plate_068_08"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="arm_collision"/>
+                  <geom name="plate_068_09" type="mesh" mesh="plate_068_09"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="arm_collision"/>
+                  <geom name="plate_069_00" type="mesh" mesh="plate_069_00"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="arm_collision"/>
+                  <geom name="plate_069_01" type="mesh" mesh="plate_069_01"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="arm_collision"/>
+                  <geom name="plate_069_02" type="mesh" mesh="plate_069_02"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="arm_collision"/>
+                  <geom name="plate_069_03" type="mesh" mesh="plate_069_03"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="arm_collision"/>
+                  <geom name="plate_069_04" type="mesh" mesh="plate_069_04"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="arm_collision"/>
+                  <geom name="plate_069_05" type="mesh" mesh="plate_069_05"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="arm_collision"/>
+                  <geom name="plate_069_06" type="mesh" mesh="plate_069_06"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="arm_collision"/>
+                  <geom name="plate_069_07" type="mesh" mesh="plate_069_07"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="arm_collision"/>
+                  <geom name="plate_069_08" type="mesh" mesh="plate_069_08"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="arm_collision"/>
+                  <geom name="plate_069_09" type="mesh" mesh="plate_069_09"
+                        pos="0.036133972 -1.172559 -0.047444986"
+                        quat="0.505931686 -0.794328037 0.180648396 0.283623441"
+                        class="arm_collision"/>
+
+                  <body name="gripper_base_link" pos="0 0 0.0944">
+                    <inertial pos="0.00004402 0.00000288 -0.00221335" mass="0.28068564"
+                              fullinertia="0.00025792 0.00025911 0.00013305 0.00000083 0.00000047 -0.00000000"/>
+                    <geom name="gbase_visual_001" type="mesh" mesh="gbase_001"
+                          pos="-0.0020551205 -1.0285 -0.022307251"
+                          quat="0.707106791 -0.707106772 0 0"
+                          class="visual" material="gripper_grey"/>
+                    <geom name="gbase_visual_002" type="mesh" mesh="gbase_002"
+                          pos="-0.0020551205 -1.0285 -0.022307251"
+                          quat="0.707106791 -0.707106772 0 0"
+                          class="visual" material="gripper_grey"/>
+                    <geom name="gbase_visual_009" type="mesh" mesh="gbase_009"
+                          pos="-0.0020551205 -1.0285 -0.022307251"
+                          quat="0.707106791 -0.707106772 0 0"
+                          class="visual" material="gripper_grey"/>
+                    <!-- 夹爪本体碰撞只保留后半段：真实本体是 57x74x94 mm，
+                         但抓取时 TCP 离物体中心只有 3 cm，整段圆柱的前
+                         端会插进目标凸包把物体推走。缩到后半段后只做
+                         粗略占位，手指仍然是唯一的夹持接触面。 -->
+                    <geom name="gbase_collision" type="cylinder" size="0.0372 0.025"
+                          class="arm_collision"/>
+
+                    <body name="gripper_link1"
+                          pos="0.023658902 0.023978431 0.02438485"
+                          quat="0.612372435 0.612372419 0.353553401 0.353553410">
+                      <joint name="gripper_joint1" axis="0 0 1" range="-1.163 0.110"
+                             damping="0.02" frictionloss="0.001"/>
+                      <inertial pos="0.00210872 0.04112293 -0.00811457" mass="0.06724201"
+                                fullinertia="0.00004319 0.00000739 0.00004433 0.00000739 -0.00000005 -0.00000020"/>
+                      <geom name="finger1_vis_a" type="mesh" mesh="finger1_a"
+                            pos="-0.9243301 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="visual" material="gripper_orange"/>
+                      <geom name="finger1_vis_b" type="mesh" mesh="finger1_b"
+                            pos="-0.9243301 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="visual" material="gripper_grey"/>
+                      <geom name="finger1_vis_c" type="mesh" mesh="finger1_c"
+                            pos="-0.9243301 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="visual" material="gripper_orange"/>
+                      <geom name="finger1_a_00" type="mesh" mesh="finger1_a_00"
+                            pos="-0.9243301 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger1_a_01" type="mesh" mesh="finger1_a_01"
+                            pos="-0.9243301 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger1_a_02" type="mesh" mesh="finger1_a_02"
+                            pos="-0.9243301 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger1_a_03" type="mesh" mesh="finger1_a_03"
+                            pos="-0.9243301 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger1_b_00" type="mesh" mesh="finger1_b_00"
+                            pos="-0.9243301 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger1_b_01" type="mesh" mesh="finger1_b_01"
+                            pos="-0.9243301 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger1_b_02" type="mesh" mesh="finger1_b_02"
+                            pos="-0.9243301 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger1_b_03" type="mesh" mesh="finger1_b_03"
+                            pos="-0.9243301 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger1_b_04" type="mesh" mesh="finger1_b_04"
+                            pos="-0.9243301 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger1_b_05" type="mesh" mesh="finger1_b_05"
+                            pos="-0.9243301 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger1_c_00" type="mesh" mesh="finger1_c_00"
+                            pos="-0.9243301 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger1_c_01" type="mesh" mesh="finger1_c_01"
+                            pos="-0.9243301 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger1_c_02" type="mesh" mesh="finger1_c_02"
+                            pos="-0.9243301 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger1_c_03" type="mesh" mesh="finger1_c_03"
+                            pos="-0.9243301 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                    </body>
+
+                    <body name="gripper_link2"
+                          pos="-0.0089364896 -0.032478442 0.02438485"
+                          quat="0.612372435 0.612372419 0.353553401 0.353553410">
+                      <joint name="gripper_joint2" axis="0 0 1" range="-1.57 1.57"
+                             damping="0.02" frictionloss="0.001"/>
+                      <inertial pos="-0.00203160 0.04113951 -0.00888551" mass="0.06724208"
+                                fullinertia="0.00004286 0.00000759 0.00004422 -0.00000769 -0.00000005 0.00000020"/>
+                      <geom name="finger2_vis_a" type="mesh" mesh="finger2_a"
+                            pos="-0.85913931 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="visual" material="gripper_orange"/>
+                      <geom name="finger2_vis_b" type="mesh" mesh="finger2_b"
+                            pos="-0.85913931 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="visual" material="gripper_grey"/>
+                      <geom name="finger2_vis_c" type="mesh" mesh="finger2_c"
+                            pos="-0.85913931 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="visual" material="gripper_orange"/>
+                      <geom name="finger2_a_00" type="mesh" mesh="finger2_a_00"
+                            pos="-0.85913931 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger2_a_01" type="mesh" mesh="finger2_a_01"
+                            pos="-0.85913931 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger2_a_02" type="mesh" mesh="finger2_a_02"
+                            pos="-0.85913931 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger2_a_03" type="mesh" mesh="finger2_a_03"
+                            pos="-0.85913931 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger2_b_00" type="mesh" mesh="finger2_b_00"
+                            pos="-0.85913931 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger2_b_01" type="mesh" mesh="finger2_b_01"
+                            pos="-0.85913931 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger2_b_02" type="mesh" mesh="finger2_b_02"
+                            pos="-0.85913931 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger2_c_00" type="mesh" mesh="finger2_c_00"
+                            pos="-0.85913931 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger2_c_01" type="mesh" mesh="finger2_c_01"
+                            pos="-0.85913931 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger2_c_02" type="mesh" mesh="finger2_c_02"
+                            pos="-0.85913931 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger2_c_03" type="mesh" mesh="finger2_c_03"
+                            pos="-0.85913931 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger2_c_04" type="mesh" mesh="finger2_c_04"
+                            pos="-0.85913931 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                      <geom name="finger2_c_05" type="mesh" mesh="finger2_c_05"
+                            pos="-0.85913931 -0.046692101 0.50397024"
+                            quat="0.000000000 -0.866025404 0.000000000 -0.500000000"
+                            class="finger_collision"/>
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+
+    <!-- ===================== 台子 + 定位销（视觉） =====================
+         台面位置/高度由 launch 根据目标杯位姿生成：始终垫在目标正下方。 -->
+    <body name="table" pos="@TABLE_POS@">
+      <geom name="table_top" type="box" size="0.1 0.1 @TABLE_HALF_H@"
+            class="env_collision" material="table_wood"/>
+      <!-- 定位销视觉 + 碰撞：碰撞半径比视觉小 0.5 mm，给凸分解后的
+           杯腔内壁（最小半径约 19.6 mm）留出滑动间隙。 -->
+      <geom name="table_pin_visual" type="cylinder" size="0.0195 0.053"
+            pos="0 0 @TABLE_PIN_VIS_Z@" contype="0" conaffinity="0"
+            material="metal"/>
+      <!-- 碰撞销比视觉销小，且顶部低 6 mm：凸分解后的杯腔是分段凸包，
+           内壁最紧处半径约 18.6 mm；留出约 1 mm 间隙，避免把杯子顶起来。 -->
+      <geom name="table_pin_collision" type="cylinder" size="0.0150 0.050"
+            pos="0 0 @TABLE_PIN_COL_Z@" class="pin_collision"/>
+    </body>
+
+    <!-- ============ 放置台：机械臂右侧指定平放位置 (0.2, 0.3) ============
+         台面高度 0.15 m，杯子平躺时中心约在 0.197 m。 -->
+    <body name="place_table" pos="0.2 0.3 0.075">
+      <geom name="place_table_top" type="box" size="0.1 0.1 0.075"
+            class="env_collision" material="table_wood"/>
+    </body>
+
+    <!-- ===================== 目标：Str3D ===================== -->
+    <body name="str3d_object" pos="@OBJECT_POS@" quat="@OBJECT_QUAT@">
+      <joint name="str3d_free" type="free" damping="0.2"/>
+      <inertial pos="0 0 0" mass="0.4"
+                diaginertia="0.00097564 0.00097564 0.00045128"/>
+      <geom name="str3d_visual" type="mesh" mesh="str3d_visual"
+            class="visual" material="object_blue"/>
+      <geom name="str3d_00" type="mesh" mesh="str3d_00" class="object_collision"/>
+      <geom name="str3d_01" type="mesh" mesh="str3d_01" class="object_collision"/>
+      <geom name="str3d_02" type="mesh" mesh="str3d_02" class="object_collision"/>
+      <geom name="str3d_03" type="mesh" mesh="str3d_03" class="object_collision"/>
+      <geom name="str3d_04" type="mesh" mesh="str3d_04" class="object_collision"/>
+      <geom name="str3d_05" type="mesh" mesh="str3d_05" class="object_collision"/>
+      <geom name="str3d_06" type="mesh" mesh="str3d_06" class="object_collision"/>
+      <geom name="str3d_07" type="mesh" mesh="str3d_07" class="object_collision"/>
+      <geom name="str3d_08" type="mesh" mesh="str3d_08" class="object_collision"/>
+      <geom name="str3d_09" type="mesh" mesh="str3d_09" class="object_collision"/>
+      <geom name="str3d_10" type="mesh" mesh="str3d_10" class="object_collision"/>
+      <geom name="str3d_11" type="mesh" mesh="str3d_11" class="object_collision"/>
+      <geom name="str3d_12" type="mesh" mesh="str3d_12" class="object_collision"/>
+      <geom name="str3d_13" type="mesh" mesh="str3d_13" class="object_collision"/>
+      <geom name="str3d_14" type="mesh" mesh="str3d_14" class="object_collision"/>
+      <geom name="str3d_15" type="mesh" mesh="str3d_15" class="object_collision"/>
+      <geom name="str3d_16" type="mesh" mesh="str3d_16" class="object_collision"/>
+      <geom name="str3d_17" type="mesh" mesh="str3d_17" class="object_collision"/>
+      <geom name="str3d_18" type="mesh" mesh="str3d_18" class="object_collision"/>
+      <geom name="str3d_19" type="mesh" mesh="str3d_19" class="object_collision"/>
+      <geom name="str3d_20" type="mesh" mesh="str3d_20" class="object_collision"/>
+      <geom name="str3d_21" type="mesh" mesh="str3d_21" class="object_collision"/>
+      <geom name="str3d_22" type="mesh" mesh="str3d_22" class="object_collision"/>
+      <geom name="str3d_23" type="mesh" mesh="str3d_23" class="object_collision"/>
+      <geom name="str3d_24" type="mesh" mesh="str3d_24" class="object_collision"/>
+      <geom name="str3d_25" type="mesh" mesh="str3d_25" class="object_collision"/>
+      <geom name="str3d_26" type="mesh" mesh="str3d_26" class="object_collision"/>
+      <geom name="str3d_27" type="mesh" mesh="str3d_27" class="object_collision"/>
+      <geom name="str3d_28" type="mesh" mesh="str3d_28" class="object_collision"/>
+      <geom name="str3d_29" type="mesh" mesh="str3d_29" class="object_collision"/>
+      <geom name="str3d_30" type="mesh" mesh="str3d_30" class="object_collision"/>
+      <geom name="str3d_31" type="mesh" mesh="str3d_31" class="object_collision"/>
+      <geom name="str3d_32" type="mesh" mesh="str3d_32" class="object_collision"/>
+      <geom name="str3d_33" type="mesh" mesh="str3d_33" class="object_collision"/>
+      <geom name="str3d_34" type="mesh" mesh="str3d_34" class="object_collision"/>
+      <geom name="str3d_35" type="mesh" mesh="str3d_35" class="object_collision"/>
+      <geom name="str3d_36" type="mesh" mesh="str3d_36" class="object_collision"/>
+      <geom name="str3d_37" type="mesh" mesh="str3d_37" class="object_collision"/>
+      <geom name="str3d_38" type="mesh" mesh="str3d_38" class="object_collision"/>
+      <geom name="str3d_39" type="mesh" mesh="str3d_39" class="object_collision"/>
+      <geom name="str3d_40" type="mesh" mesh="str3d_40" class="object_collision"/>
+      <geom name="str3d_41" type="mesh" mesh="str3d_41" class="object_collision"/>
+      <geom name="str3d_42" type="mesh" mesh="str3d_42" class="object_collision"/>
+      <geom name="str3d_43" type="mesh" mesh="str3d_43" class="object_collision"/>
+      <geom name="str3d_44" type="mesh" mesh="str3d_44" class="object_collision"/>
+      <geom name="str3d_45" type="mesh" mesh="str3d_45" class="object_collision"/>
+      <geom name="str3d_46" type="mesh" mesh="str3d_46" class="object_collision"/>
+      <geom name="str3d_47" type="mesh" mesh="str3d_47" class="object_collision"/>
+      <geom name="str3d_48" type="mesh" mesh="str3d_48" class="object_collision"/>
+      <geom name="str3d_49" type="mesh" mesh="str3d_49" class="object_collision"/>
+      <geom name="str3d_50" type="mesh" mesh="str3d_50" class="object_collision"/>
+      <geom name="str3d_51" type="mesh" mesh="str3d_51" class="object_collision"/>
+      <geom name="str3d_52" type="mesh" mesh="str3d_52" class="object_collision"/>
+      <geom name="str3d_53" type="mesh" mesh="str3d_53" class="object_collision"/>
+      <geom name="str3d_54" type="mesh" mesh="str3d_54" class="object_collision"/>
+      <geom name="str3d_55" type="mesh" mesh="str3d_55" class="object_collision"/>
+      <geom name="str3d_56" type="mesh" mesh="str3d_56" class="object_collision"/>
+      <geom name="str3d_57" type="mesh" mesh="str3d_57" class="object_collision"/>
+      <geom name="str3d_58" type="mesh" mesh="str3d_58" class="object_collision"/>
+      <geom name="str3d_59" type="mesh" mesh="str3d_59" class="object_collision"/>
+      <geom name="str3d_60" type="mesh" mesh="str3d_60" class="object_collision"/>
+      <geom name="str3d_61" type="mesh" mesh="str3d_61" class="object_collision"/>
+      <geom name="str3d_62" type="mesh" mesh="str3d_62" class="object_collision"/>
+      <geom name="str3d_63" type="mesh" mesh="str3d_63" class="object_collision"/>
+    </body>
+
+    <!-- ===================== part4 工装（静态） ===================== -->
+    <body name="part4_object" pos="@PART4_POS@" quat="@PART4_QUAT@">
+      <geom name="part4_visual" type="mesh" mesh="part4_visual"
+            class="visual" material="part4_brass"/>
+      <!-- 立柱顶面磁铁片（仅视觉），和 Gazebo 版 part4 模型一致 -->
+      <geom name="part4_magnet_visual" type="cylinder" size="0.011 0.0015"
+            pos="0 0.0035 0.0580" contype="0" conaffinity="0" material="metal"/>
+      <!-- part4 立柱用略小的圆柱碰撞：视觉仍是原始网格，碰撞半径
+           17 mm 给凸分解后的杯腔留间隙。 -->
+      <geom name="part4_pin_collision" type="cylinder" size="0.0170 0.045"
+            pos="0 0.0035 0.0115" class="pin_collision"/>
+      <!-- coacd 的 6 片里第 0 片（pin+底座中心）被圆柱替换后，底座上表面
+           z=-0.0428..-0.0335 这段没有碰撞；补一个薄盒子，让杯口真正
+           落在底座顶面上，而不是继续往下沉。 -->
+      <geom name="part4_base_top_collision" type="box" size="0.055 0.060 0.0045"
+            pos="0 0 -0.0380" class="env_collision"/>
+      <geom name="part4_collision_01" type="mesh" mesh="part4_collision_01" class="env_collision"/>
+      <geom name="part4_collision_02" type="mesh" mesh="part4_collision_02" class="env_collision"/>
+      <geom name="part4_collision_03" type="mesh" mesh="part4_collision_03" class="env_collision"/>
+      <geom name="part4_collision_04" type="mesh" mesh="part4_collision_04" class="env_collision"/>
+      <geom name="part4_collision_05" type="mesh" mesh="part4_collision_05" class="env_collision"/>
+    </body>
+
+    <!-- part4 立柱顶面位姿 marker：free joint + weld 固定在 part4 上，
+         FreeJointStatePublisherPlugin 会把它和 Str3D 一起发布到
+         /free_joint_state_publisher/free_joint_states。插入脚本直接读它，
+         立柱位置完全由仿真器提供。 -->
+    <body name="part4_pin_marker" pos="@PIN_TOP_POS@" quat="@PIN_TOP_QUAT@">
+      <freejoint name="part4_pin_free"/>
+      <inertial pos="0 0 0" mass="1e-6" diaginertia="1e-9 1e-9 1e-9"/>
+    </body>
+  </worldbody>
+
+  <!-- 夹爪两指机械耦合：q2 = -q1（对应 URDF 的 mimic multiplier=-1）。
+       MoveIt/JTC 只下发 gripper_joint1，joint2 由约束跟随。 -->
+  <equality>
+    <joint joint1="gripper_joint1" joint2="gripper_joint2"
+           polycoef="0 -1 0 0 0" solimp="0.95 0.99 0.001" solref="0.005 1"/>
+    <!-- 把 marker 焊在 part4 立柱顶面：relpose = (0, 0.0035, 0.0565), 单位四元数 -->
+    <weld body1="part4_object" body2="part4_pin_marker"
+          relpose="0 0.0035 0.0565 1 0 0 0"
+          solimp="0.95 0.99 0.001" solref="0.005 1"/>
+  </equality>
+
+  <actuator>
+    <position name="joint1" joint="joint1" kp="3000" dampratio="1.0"
+              ctrlrange="-6.283185307 6.283185307" forcerange="-28 28"/>
+    <position name="joint2" joint="joint2" kp="3000" dampratio="1.0"
+              ctrlrange="-1.7 1.7" forcerange="-48 48"/>
+    <position name="joint3" joint="joint3" kp="3000" dampratio="1.0"
+              ctrlrange="-2.9 0.7" forcerange="-48 48"/>
+    <position name="joint4" joint="joint4" kp="1200" dampratio="1.0"
+              ctrlrange="-6.283185307 6.283185307" forcerange="-12.5 12.5"/>
+    <position name="joint5" joint="joint5" kp="2000" dampratio="1.0"
+              ctrlrange="-2.1 2.0" forcerange="-28 28"/>
+    <position name="joint6" joint="joint6" kp="1200" dampratio="1.0"
+              ctrlrange="-6.283185307 6.283185307" forcerange="-12.5 12.5"/>
+    <position name="gripper_joint1" joint="gripper_joint1" kp="6.0" dampratio="1.0"
+              ctrlrange="-1.163 0.110" forcerange="-6 6"/>
+  </actuator>
+
+  <!-- 初始位姿 = MoveIt/SRDF 的 base_pose，夹爪半开，目标在台面上。
+       qpos 顺序：joint1..6, gripper_joint1, gripper_joint2,
+                  str3d 自由关节 (x y z qw qx qy qz),
+                  part4_pin_marker 自由关节 (x y z qw qx qy qz)
+       qvel 共 20 个（8 个关节 + 两个自由关节各 6）。
+       ctrl 共 7 个（6 个臂关节 + gripper_joint1）。 -->
+  <keyframe>
+    <key name="home"
+         qpos="0 0 -1.70 0 1.5707963 0 -0.9 0.9 @OBJECT_QPOS@ @PIN_TOP_QPOS@"
+         qvel="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
+         ctrl="0 0 -1.70 0 1.5707963 0 -0.9"/>
+  </keyframe>
+</mujoco>

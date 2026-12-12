@@ -1,0 +1,12 @@
+# part4 工装位姿（每次 launch 前可按需修改；也可复制到任意路径后用
+# FIXTURE_POSE_FILE=/path/to/fixture_pose.yaml 传给 launch）。
+#
+# x/y/z 是 part4 底座原点的世界坐标，单位 m；
+# roll/pitch/yaw 是 URDF 约定 R = Rz(yaw) * Ry(pitch) * Rx(roll)，单位 deg。
+# 立柱顶面和轴线会由 launch 自动算出来，并同步给 part4_pin_marker。
+x: 0.0
+y: 0.30
+z: 0.40
+roll_deg: 0.0
+pitch_deg: 0.0
+yaw_deg: 0.0
