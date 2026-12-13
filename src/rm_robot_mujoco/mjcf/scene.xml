@@ -589,7 +589,7 @@
     <!-- ============ 放置台：机械臂右侧指定平放位置 (0.2, 0.3) ============
          台面高度 0.15 m，杯子平躺时中心约在 0.197 m。 -->
     <body name="place_table" pos="0.2 0.3 0.075">
-      <geom name="place_table_top" type="box" size="0.1 0.1 0.075"
+      <geom name="place_table_top" type="box" size="0.2 0.2 0.075"
             class="env_collision" material="table_wood"/>
     </body>
 

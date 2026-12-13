@@ -242,6 +242,15 @@ python3 src/rm_robot_mujoco/scripts/decompose_collision_meshes.py
 | `config/mujoco_plugins.yaml` | 自由关节位姿插件（Str3D + 立柱 marker）+ 磁铁 ExternalWrenchPlugin |
 | `scripts/moveit_grasp_demo.py` | MoveIt 抓取/搬运/立柱插入演示 |
 | `scripts/fast_place_demo.py` | 快速取放：拔销 → 抬起 → 平放到 (0.2, 0.3) 放置台 |
+| `scripts/make_three_scene.py` | 生成三工位真实定位销场景（3 个托板/销/独立杯子） |
+| `scripts/fast_place_three_pins.py` | 三个杯子依次从各自销上取下，放到三个固定位置 |
+| `mjcf/scene_three_pins.xml` | 三工位场景（由 `make_three_scene.py` 生成，不要手改） |
+| `launch/three_pins.launch.py` | 三工位 MuJoCo + ros2_control + MoveIt 启动 |
+| `config/mujoco_plugins_three.yaml` | 三工位自由关节插件（3 个杯子 + pin marker） |
+| `meshes/station/ore_station.stl` | 取矿站 STEP 转换后的二进制 STL（mm，13.8 万面） |
+| `scripts/convert_step_to_stl.sh` | 取矿站 STEP → STL（gmsh） |
+| `scripts/preview_ore_station.py` | 取矿站 + 六个径向杯子的离线 MuJoCo 预览 |
+| `docs/ore_station.md` | 取矿站几何、六销尺寸、坐标变换与进度说明 |
 | `scripts/decompose_collision_meshes.py` | 重新生成凸分解碰撞件 |
 
 ## 快速取放（fast_place_demo.py）
@@ -264,16 +273,117 @@ PART4_Y=2.0 ros2 launch rm_robot_mujoco mujoco_moveit.launch.py
 ros2 run rm_robot_mujoco fast_place_demo.py
 ```
 
+依赖（系统 Python，`fast_place_demo.py` 直接使用）：
+
+```bash
+/usr/bin/python3 -m pip install --user toppra
+```
+
 实现要点：
 
 - 大范围移动用 IK + JTC（`_move_joints_jtc`），跳过 MoveIt 规划；
 - 抓取、抬升、下降、退出用笛卡尔直线；
+- MoveIt 只生成路径，执行前用 **TOPP-RA** 按速度/加速度约束重新做时间最优参数化；
+- 夹爪张开/闭合与机械臂运动重叠，不再串行等待；
 - 抓取时根据抓取相对位姿把杯子转到“杯轴水平”的平放姿态；
 - 夹住后启用刚性夹持（`firm_grasp`），运动学锁定，不打滑；
 - `simplify_solutions` 已关闭，避免后处理把无碰撞路径改成碰撞路径。
 
-实测（MuJoCo + MoveIt，当前场景）：总节拍约 **8.6 s**，杯子最终
-位置误差约 4 mm，杯轴水平。
+可调参数：
+
+```bash
+/usr/bin/python3 src/rm_robot_mujoco/scripts/fast_place_demo.py \
+  --ros-args -p toppra_vmax:=3.0 -p toppra_amax:=20.0 \
+             -p ik_speed:=3.0 -p cycles:=1
+```
+
+- `toppra_vmax` / `toppra_amax`：TOPP-RA 的关节速度/加速度上限；
+- `ik_speed`：IK 转场的速度估计；
+- `cycles`：连续取放轮数，每轮会把杯子放回销上、机械臂回 home。
+
+实测（MuJoCo + MoveIt，当前场景）：
+
+| 设置 | 结果 |
+|---|---|
+| v=3, a=20, ik=3 | 约 5.2 s（含启动） |
+| v=5, a=30, ik=5 | 约 3.4–3.6 s（含启动），杯子误差约 4 mm，杯轴水平 |
+| 连续第二轮（含回 home+复位） | 约 5.3 s/轮；单轮运动约 3.1 s |
+
+注意：URDF/固件速度上限是 3 rad/s，v=5、a=30 只是仿真测试值；实机必须按真实速度和加速度上限设置，并重新验证跟踪和力矩。
+
+## 三工位真实定位销（fast_place_three_pins.py）
+
+`scene_three_pins.xml` 是三个真实工位：每个杯子都插在自己的定位销上，
+托板/销/立柱都保留，杯子可以独立取下。场景由脚本生成，**生成后必须重装**，
+因为 `three_pins.launch.py` 从安装目录取场景：
+
+```bash
+/usr/bin/python3 src/rm_robot_mujoco/scripts/make_three_scene.py
+colcon build --packages-select rm_robot_mujoco
+```
+
+工位布局（y 相同，x 和高度不同，杯轴倾斜 0/60/120°）：
+
+| 工位 | 目标中心 (m) | 倾斜 | 放置位 (m) |
+|---|---|---|---|
+| 1 | (-0.30, -0.50, 0.20) | 0° | (0.10, 0.20) |
+| 2 | (0.00, -0.50, 0.35) | 60° | (0.30, 0.20) |
+| 3 | (0.30, -0.50, 0.45) | 120° | (0.20, 0.40) |
+
+三个放置位都在 `(0.2, 0.3)` 的 0.4 m × 0.4 m 放置台上，台面高 0.15 m。
+
+```bash
+ros2 launch rm_robot_mujoco three_pins.launch.py       # 带 GUI
+# 另开终端
+/usr/bin/python3 src/rm_robot_mujoco/scripts/fast_place_three_pins.py
+```
+
+实现要点：
+
+- 切换目标后先等该杯子的新自由关节状态，避免拿上一个杯子（已放到台面）
+  的旧位姿去抓取，否则杯子会被 `set_free_joint_state` 从销上瞬移过去；
+- 抓取方位角在 −90°…90°（含 ±75°）里搜索，每个候选用当前位姿加 8 个固定
+  随机种子做 IK 校验；执行时 `move_ik` 也会选离当前关节最近的合法分支；
+- 120° 倾斜的第 3 个杯子只有 −75° 方位能同时满足 `joint2+joint3` 的耦合限位；
+- 120° 杯口朝上，细销挂不住（会滑脱），所以在杯体最低点下面加了一块
+  水平托板，杯子侧躺在托板上，销只做定位；
+- MoveIt 的 `trajectory_execution.allowed_start_tolerance` 放宽到 0.05 rad：
+  50 Hz 关节点更新下 0.01 rad 的默认值太紧，快速 IK 转场后会被判
+  `CONTROL_FAILED(-4)`；
+- 放置姿态要求腕部高于台面（plate z ≥ 0.20 m），否则会被台面碰撞挡住，
+  杯子会在高处松手；
+- 场景碰撞做了简化：手臂/手指不与杯子碰撞（刚性夹持由
+  `set_free_joint_state` 完成）；工装托板/销只和杯子碰撞、不和手臂碰撞
+  （三个大托板会卡住前臂）。杯子与托板/销/台面/地面的碰撞保持不变。
+
+实测（headless，RTF≈1）：三个杯子分别约 5.3 s / 5.6 s / 7.8 s（含启动等待），
+最终放置误差 3–4 mm，杯轴水平。
+
+## 取矿站 STEP 导入（ore_station）
+
+`取矿站(1).STEP` 的真实工装已经转成 `meshes/station/ore_station.stl`，
+并完成几何分析和六杯径向布置的离线预览；**尚未接入实时 ros2_control 场景**。
+
+关键测量（STEP 单位 mm）：
+
+- 正面六个插销是**从中心向外辐射的六根径向臂**（不是中央轴向孔），
+  每 60° 一根，方向角 28.5°…328.5°；
+- 每根臂有直径约 90 mm 的轴肩（径向 72–100 mm）和直径约 32 mm 的细轴
+  （伸到径向约 178 mm）；
+- str3d 杯杯底凹槽套在轴肩上、杯口朝外，六个杯子呈放射状，互不干涉。
+
+预览（不需要 ROS launch）：
+
+```bash
+/home/cheng/learn_ws/rl_grasp/venv/bin/python \
+    src/rm_robot_mujoco/scripts/preview_ore_station.py
+```
+
+输出在 `docs/preview/`。完整的坐标变换、尺寸表、图片和下一步（实时场景接入、
+朝下杯子的防滑脱、六目标取放）见 [`docs/ore_station.md`](docs/ore_station.md)。
+
+移植到新电脑的完整说明（依赖、构建、运行、注意事项）见仓库根目录
+[`README.md`](../../README.md)。
 
 ## 已知限制
 

@@ -402,6 +402,11 @@ class MujocoGraspDemo(Node):
         R_rel = mat_mul(mat_t(R_plate), R_obj)
         self.grasp_relative = (d, R_rel)
         self.get_logger().info(
+            f'夹持相对: plate=({p_plate[0]:+.3f}, {p_plate[1]:+.3f}, '
+            f'{p_plate[2]:.3f}), obj=({self.object_position[0]:+.3f}, '
+            f'{self.object_position[1]:+.3f}, {self.object_position[2]:.3f}), '
+            f'|d|={math.dist(p_plate, self.object_position):.3f} m')
+        self.get_logger().info(
             '刚性夹持已启用：目标每 20 ms 锁到 gripper_plate（firm_grasp=true）')
         return True
 

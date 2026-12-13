@@ -10,6 +10,9 @@ install(
 
 install(
   PROGRAMS scripts/moveit_grasp_demo.py scripts/fast_place_demo.py
+           scripts/fast_place_three.py scripts/fast_place_three_pins.py
+           scripts/make_three_scene.py scripts/convert_step_to_stl.sh
+           scripts/preview_ore_station.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

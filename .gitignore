@@ -5,3 +5,5 @@ __pycache__/
 *.pyc
 .vscode/
 .vscode.*
+MUJOCO_LOG.TXT
+src/rm_robot_mujoco/docs/preview/

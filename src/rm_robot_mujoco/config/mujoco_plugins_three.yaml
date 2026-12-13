@@ -1,0 +1,14 @@
+/**:
+  ros__parameters:
+    mujoco_plugins:
+      free_joint_state_publisher:
+        type: "mujoco_ros2_control_plugins/FreeJointStatePublisherPlugin"
+        frame_id: ""
+        publish_rate: 50.0
+        body_names:
+          - str3d_1
+          - str3d_2
+          - str3d_3
+          - part4_pin_marker
+      external_wrench_plugin:
+        type: "mujoco_ros2_control_plugins/ExternalWrenchPlugin"
