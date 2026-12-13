@@ -83,24 +83,58 @@ python3 -m venv ~/mujoco_preview
 
 本机现成的是 `rl_grasp/venv`（mujoco 3.17 + matplotlib）。
 
+### 1.6 工程臂 / 视觉的额外依赖（可选）
+
+工程臂实机/自动兑矿：
+
+```bash
+sudo apt install ros-humble-serial-driver ros-humble-realtime-tools \
+                 ros-humble-pluginlib
+```
+
+视觉（`learn_camera_d435`）用 conda 环境，避免和系统 Python 冲突：
+
+```bash
+conda create -n foundationpose_ros python=3.10
+conda activate foundationpose_ros
+pip install pyrealsense2 ultralytics torch trimesh segment-anything \
+            opencv-python numpy scipy
+```
+
+节点启动前先 `source /opt/ros/humble/setup.bash` 和
+`source <ws>/install/setup.bash`，再激活 conda。
+
+M3T（`m3t_ros`）需要预编译的 `libm3t.a` 和头文件；构建见
+`src/m3t_ros/README.md`，关键是清掉 conda 的 `LD_LIBRARY_PATH`、
+指定 `-DPython3_EXECUTABLE=/usr/bin/python3`、用 `m3t_bin` 指到二进制。
+
 ---
 
 ## 2. 移植到新电脑（从零）
 
 ```bash
-# 1) 克隆（包含子模块）
+# 1) 克隆
 git clone git@github.com:cheng453654/robemaster.git learn_ws
 cd learn_ws
-git submodule update --init --recursive
+# src/franka-color-sorting-robot 是 gitlink 子模块；如果目录为空，
+# 需要从它的上游仓库单独拉取（当前 pinned commit 6fe7700），
+# 不影响 RM / 工程臂项目。
 
 # 2) 安装依赖（见第 1 节）
-# 3) 安装系统 Python 的 toppra
+# 3) 安装系统 Python 的 toppra（RM 快速取放脚本用）
 /usr/bin/python3 -m pip install --user toppra
 
-# 4) 构建需要的包（不用构建整个工作区）
+# 4) 构建 RM 相关包（不用构建整个工作区）
 source /opt/ros/humble/setup.bash
-colcon build --packages-up-to rm_robot_mujoco
+colcon build --packages-up-to rm_robot_mujoco rm_robot_bringup
 source install/setup.bash
+
+# 4b) 工程臂自动兑矿系统（需要时）
+colcon build --packages-select description2_2 moveit_launcher \
+    hardware_interface_arm engineer_serial_driver control_interfaces \
+    grab_by_moveit moveit_joint_sum_adapter
+# 视觉包（需要 conda foundationpose_ros）
+colcon build --packages-select learn_camera_d435 --symlink-install
 
 # 5) 验证 MuJoCo + MoveIt 能启动
 ros2 launch rm_robot_mujoco mujoco_moveit.launch.py \
@@ -120,6 +154,14 @@ ros2 launch rm_robot_mujoco mujoco_moveit.launch.py \
 - MoveIt 的 `trajectory_execution.allowed_start_tolerance` 在
   `three_pins.launch.py` 里放宽到了 0.05 rad；50 Hz 关节状态下默认
   0.01 rad 会在快速 IK 转场后误报 `CONTROL_FAILED(-4)`。
+- 工程臂实机串口默认是 `/tmp/ttyUSB0`（`moveit_launcher/config/serial_driver.yaml`
+  和 `engineer_serial_driver/config/serial_driver.yaml`），换机器改成实际
+  `/dev/ttyUSB*`；没有实机时先 `use_virtual_serial:=true` 用虚拟串口。
+- 视觉节点（`learn_camera_d435`）必须用 conda 环境 `foundationpose_ros`
+  （pyrealsense2/ultralytics/torch/trimesh/segment_anything），不能直接用
+  `/usr/bin/python3`；`m3t_ros` 是独立 CMake 项目，构建时清
+  `LD_LIBRARY_PATH` 并指定 `Python3_EXECUTABLE=/usr/bin/python3`。
+- Franka 颜色分拣是独立子模块，和 RM/工程臂的 MuJoCo 流程无关，可单独处理。
 
 ---
 
@@ -210,22 +252,125 @@ RL 相关的实验代码在 `rl_grasp/`（PPO、环境、IK 搜索等），当�
 
 ---
 
-## 5. 关键目录
+## 5. 工作区里的其它项目
+
+这个工作区不只一个项目；按“机器人 + 视觉 + 实机通信”分成几块。它们共享
+`rm_robot_description` / `moveit_configuration` 或 `description2_2`，但启动
+入口和 Python 环境不同，移植时不要混用。
+
+### 5.1 RM 机械臂 bringup / Gazebo / 任务服务（`rm_robot_bringup`）
+
+- launch：`gazebo`、`gazebo_moveit`、`grasp_demo`、`manual_control`、
+  `vision_moveit`；
+- scripts：
+  - `arm_kinematics.py` / `arm_task.py` / `grasp_demo.py`：抓取/插入任务、
+    固定位姿抓取、/grasp_target 和 /insert_target 服务；
+  - `vision_to_moveit.py`：视觉位姿稳定后发布 `/vision/target_pose`，
+    也可以直接向 MoveIt `/move_action` 发目标；
+  - `serial_guard.py`：等 `/serial_ok=true` 才启动 RViz，串口异常时等待恢复，
+    超时才退出整套 launch；
+  - `recover_to_home.py`：绕过 MoveIt 起点限位，低速把机械臂拉回初始位姿；
+  - `arm_gui.py` / `fixture_pose.py` / `magnet.py`：调试、示教、磁铁保持工具。
+- 这套主要服务 RM 机械臂的 Gazebo/实机调试，也是视觉和 MoveIt 之间的中间层。
+
+### 5.2 YQ Robomaster 工程机器人自动兑矿系统
+
+相关包：
+
+- `description2_2`：YQ Robomaster 工程机器人（7 个 link）的 URDF/meshes；
+- `moveit_launcher`：完整自动兑矿系统的 MoveIt 启动；
+  - `engineer.launch.py`：robot_state_publisher + ros2_control +
+    `hardware_interface_arm` + 串口驱动 + move_group + `/my_control`
+    任务服务 + joint_sum 适配器 + `recover_to_home`；
+  - `real_moveit_control.launch.py`：实机手动规划（RViz 拖拽 → Plan &
+    Execute），可 `use_virtual_serial:=true` 用虚拟串口先验证；
+- `hardware_interface/hardware_interface_arm`：ros2_control 硬件插件
+  （代替 FakeSystem），把关节命令发到 `/cmd_gimbal`、从 `/state_gimbal`
+  读回；夹爪 joint7 用串口回传的 effort 位表示；
+- `hardware_interface/engineer_serial_driver`：串口驱动节点，
+  默认 `/tmp/ttyUSB0`、115200，34 字节帧：
+  SOF `0xA5` + data_length + CRC8 + cmd_id + flags + 6×float 关节角 + CRC16；
+  发布 `/serial_ok`、`/serial_error`，带 `virtual_receiver` 虚拟串口回环；
+- `control_interfaces`：`Control.action`（GRASP=112、INSERT=113、GRIP=110、
+  RELEASE=111、CHECK_ORIENTATION=108 等）和 `CommandGimbal.msg`；
+- `grab_by_moveit`：`/my_control` 动作服务端（`control.cpp`）；
+  GRASP 用 `params.yaml` 的固定位姿 + 夹紧；INSERT 用 `/vision/target_pose`
+  的最新视觉位姿，经 `link6_to_spike_pose` 换算后先抬到上方再沿直线插入，
+  最后松开夹爪；也保留了旧 `control_client` 的 STEP0~4 流程；
+- `moveit_joint_sum_adapter`：MoveIt planning request adapter，按固件
+  联合限位 `-4.6 ≤ joint2+joint3 ≤ -π/2` 拒绝越界轨迹。
+
+注意：这套工程臂的串口设备默认 `/tmp/ttyUSB0`，换机器要改
+`serial_driver.yaml`；实机调试先 `use_virtual_serial:=true` 跑通，再切
+`/dev/ttyUSB*`。`moveit_launcher` 的 MoveIt 模型是 `description2_2`，
+不要和 RM 的 `moveit_configuration` 搞混。
+
+### 5.3 视觉识别
+
+- `learn_camera_d435`：D435i + YOLO + SAM + FoundationPose，拆成
+  `d435_camera` / `yolo_detector` / `foundationpose` / `image_viewer`
+  四个节点；
+  - 目标：能量单元（100×109×117 mm），红/蓝 MARK 两套贴图模型；
+  - 支持手动框选、PnP 初始化（`pose_pnp_node.py` / `energy_init_node.py`）、
+    M3T 跟踪（`track_pnp_m3t` / `track_fp_m3t` / `track_energy_init_m3t`）；
+  - 节点用 `#!/usr/bin/env python3`，必须先激活 conda 环境
+    `foundationpose_ros`（pyrealsense2 / ultralytics / torch / trimesh /
+    segment_anything），再 source ROS；不要用系统 Python 直接跑视觉节点；
+  - 文档：`README.md`、`docs/ENERGY_UNIT_DETECTION.md`、
+    `docs/DEPLOY_JETSON.md`、`docs/TASK_FOR_JETSON_AI.md`。
+- `m3t_ros`：DLR M3T 6D 跟踪的 C++ ROS 2 桥接（不是 colcon 包），
+  订阅相机彩色/深度/内参 + 初始位姿，发布 `/m3t/object_pose`；
+  需要预编译 `libm3t.a`，构建时清掉 conda 的 `LD_LIBRARY_PATH`，并指定
+  `Python3_EXECUTABLE=/usr/bin/python3`；产物路径用 `m3t_bin` 覆盖。
+- `tools/yolo_view.py`：YOLO 模型效果可视化/对比（用 foundationpose_ros
+  conda 环境）；根目录 `yolo26n.pt` 是 YOLO 权重。
+- 视觉→机械臂：`rm_robot_bringup/scripts/vision_to_moveit.py` 把稳定位姿
+  发到 `/vision/target_pose`；`grab_by_moveit` 的 INSERT 消费它。
+
+### 5.4 Franka 颜色分拣（子模块）
+
+`src/franka-color-sorting-robot` 是独立的 Git 子模块（gitlink，当前 pinned
+commit `6fe7700`），包含 `panda_bringup` / `panda_controller` /
+`panda_description` / `panda_moveit` / `panda_vision` 和 `pymoveit2`：
+OpenCV HSV 颜色检测 + MoveIt 2 + Gazebo 的红/绿/蓝方块分拣示例，带 Docker。
+它和 RM/工程臂的 MuJoCo 流程无关，移植时可以单独处理；如果 clone 后该
+目录为空，需要从它的上游仓库单独拉取。
+
+### 5.5 RL 实验（`rl_grasp`）
+
+SAC 端到端抓取/平放实验（mujoco 3.17 + gymnasium + stable-baselines3 +
+torch），独立 venv；场景由 `rm_robot_mujoco` 的 MJCF 生成，不经过
+ROS/MoveIt。当前主流程是确定性快速路径，RL 不是必需依赖。
+
+---
+
+## 6. 关键目录
 
 | 路径 | 说明 |
 |---|---|
-| `src/rm_robot_description/` | URDF、网格、SRDF/运动学常量 |
-| `src/moveit_configuration/` | MoveIt 2 配置（arm/gripper、OMPL） |
+| `src/rm_robot_description/` | RM 机械臂 URDF、网格、SRDF/运动学常量 |
+| `src/moveit_configuration/` | RM 的 MoveIt 2 配置（arm/gripper、OMPL） |
 | `src/rm_robot_mujoco/` | MuJoCo 场景、launch、控制配置、快速取放脚本 |
 | `src/rm_robot_mujoco/mjcf/` | `scene.xml`、`scene_three_pins.xml` |
 | `src/rm_robot_mujoco/meshes/station/` | 取矿站 STL |
 | `src/rm_robot_mujoco/scripts/` | 抓取/取放/场景生成/STEP 转换/预览 |
 | `src/rm_robot_mujoco/docs/` | 取矿站说明与预览图 |
+| `src/rm_robot_bringup/` | RM Gazebo/实机 bringup、任务服务、视觉桥接 |
+| `src/description2_2/` | YQ Robomaster 工程臂 URDF/meshes |
+| `src/moveit_launcher/` | 工程臂自动兑矿系统的 MoveIt 启动 |
+| `src/hardware_interface/` | 工程臂 ros2_control 插件 + 串口驱动 |
+| `src/control_interfaces/` | Control.action / CommandGimbal.msg |
+| `src/grab_by_moveit/` | `/my_control` 抓取/插入动作服务端 |
+| `src/moveit_joint_sum_adapter/` | joint2+joint3 联合限位规划适配器 |
+| `src/learn_camera_d435/` | D435i + YOLO + SAM + FoundationPose 视觉 |
+| `src/m3t_ros/` | M3T 6D 跟踪 C++ 桥接（非 colcon） |
+| `src/franka-color-sorting-robot/` | Franka 颜色分拣子模块 |
+| `tools/`、`yolo26n.pt` | YOLO 可视化工具与权重 |
 | `rl_grasp/` | RL/IK/TOPP-RA 分析实验（可选） |
 
 ---
 
-## 6. 已知限制与注意事项
+## 7. 已知限制与注意事项
 
 1. **没有视觉**：目标初始位姿来自 MuJoCo 自由关节状态或固定配置，
    不是相机识别。
@@ -243,7 +388,7 @@ RL 相关的实验代码在 `rl_grasp/`（PPO、环境、IK 搜索等），当�
 
 ---
 
-## 7. 常用命令速查
+## 8. 常用命令速查
 
 ```bash
 # 构建
@@ -262,4 +407,20 @@ ros2 launch rm_robot_mujoco three_pins.launch.py
 # 取矿站预览
 /home/cheng/learn_ws/rl_grasp/venv/bin/python \
     src/rm_robot_mujoco/scripts/preview_ore_station.py
+
+# 工程臂实机手动规划（先虚拟串口验证）
+ros2 launch moveit_launcher real_moveit_control.launch.py \
+    use_virtual_serial:=true
+
+# 工程臂自动兑矿任务（抓取/插入）
+ros2 action send_goal /my_control control_interfaces/action/Control \
+    "{command: 112, hole: 100}" --feedback
+ros2 action send_goal /my_control control_interfaces/action/Control \
+    "{command: 113, hole: 100}" --feedback
+
+# 视觉（先激活 conda foundationpose_ros）
+ros2 launch learn_camera_d435 foundationpose.launch.py
+
+# M3T 跟踪（构建/参数见 src/m3t_ros/README.md）
+ros2 launch learn_camera_d435 track_fp_m3t.launch.py
 ```
