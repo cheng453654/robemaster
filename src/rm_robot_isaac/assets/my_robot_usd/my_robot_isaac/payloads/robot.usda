@@ -1,0 +1,162 @@
+#usda 1.0
+(
+    customLayerData = {
+        string creator = "URDF USD Converter v0.3.2"
+    }
+    defaultPrim = "my_robot"
+    endTimeCode = 1000000
+    kilogramsPerUnit = 1
+    metersPerUnit = 1
+    startTimeCode = 0
+    upAxis = "Z"
+)
+
+over "my_robot" (
+    prepend apiSchemas = ["IsaacRobotAPI"]
+)
+{
+    prepend rel isaac:physics:robotJoints = [
+        </my_robot/Physics/root_joint>,
+        </my_robot/Physics/joint1>,
+        </my_robot/Physics/joint2>,
+        </my_robot/Physics/joint3>,
+        </my_robot/Physics/joint4>,
+        </my_robot/Physics/joint5>,
+        </my_robot/Physics/joint6>,
+        </my_robot/Physics/gripper_mount>,
+        </my_robot/Physics/gripper_joint1>,
+        </my_robot/Physics/gripper_joint2>,
+    ]
+    prepend rel isaac:physics:robotLinks = [
+        </my_robot/Geometry/base_link>,
+        </my_robot/Geometry/base_link/link1>,
+        </my_robot/Geometry/base_link/link1/link2>,
+        </my_robot/Geometry/base_link/link1/link2/link3>,
+        </my_robot/Geometry/base_link/link1/link2/link3/link4>,
+        </my_robot/Geometry/base_link/link1/link2/link3/link4/link5>,
+        </my_robot/Geometry/base_link/link1/link2/link3/link4/link5/gripper_plate>,
+        </my_robot/Geometry/base_link/link1/link2/link3/link4/link5/gripper_plate/gripper_base_link>,
+        </my_robot/Geometry/base_link/link1/link2/link3/link4/link5/gripper_plate/gripper_base_link/gripper_link1>,
+        </my_robot/Geometry/base_link/link1/link2/link3/link4/link5/gripper_plate/gripper_base_link/gripper_link2>,
+    ]
+    token isaac:robotType = "Default"
+
+    over "Geometry"
+    {
+        over "base_link" (
+            prepend apiSchemas = ["IsaacLinkAPI"]
+        )
+        {
+            over "link1" (
+                prepend apiSchemas = ["IsaacLinkAPI"]
+            )
+            {
+                over "link2" (
+                    prepend apiSchemas = ["IsaacLinkAPI"]
+                )
+                {
+                    over "link3" (
+                        prepend apiSchemas = ["IsaacLinkAPI"]
+                    )
+                    {
+                        over "link4" (
+                            prepend apiSchemas = ["IsaacLinkAPI"]
+                        )
+                        {
+                            over "link5" (
+                                prepend apiSchemas = ["IsaacLinkAPI"]
+                            )
+                            {
+                                over "gripper_plate" (
+                                    prepend apiSchemas = ["IsaacLinkAPI"]
+                                )
+                                {
+                                    over "gripper_base_link" (
+                                        prepend apiSchemas = ["IsaacLinkAPI"]
+                                    )
+                                    {
+                                        over "gripper_link1" (
+                                            prepend apiSchemas = ["IsaacLinkAPI"]
+                                        )
+                                        {
+                                        }
+
+                                        over "gripper_link2" (
+                                            prepend apiSchemas = ["IsaacLinkAPI"]
+                                        )
+                                        {
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    over "Physics"
+    {
+        over "root_joint" (
+            prepend apiSchemas = ["IsaacJointAPI"]
+        )
+        {
+        }
+
+        over "joint1" (
+            prepend apiSchemas = ["IsaacJointAPI"]
+        )
+        {
+        }
+
+        over "joint2" (
+            prepend apiSchemas = ["IsaacJointAPI"]
+        )
+        {
+        }
+
+        over "joint3" (
+            prepend apiSchemas = ["IsaacJointAPI"]
+        )
+        {
+        }
+
+        over "joint4" (
+            prepend apiSchemas = ["IsaacJointAPI"]
+        )
+        {
+        }
+
+        over "joint5" (
+            prepend apiSchemas = ["IsaacJointAPI"]
+        )
+        {
+        }
+
+        over "joint6" (
+            prepend apiSchemas = ["IsaacJointAPI"]
+        )
+        {
+        }
+
+        over "gripper_joint1" (
+            prepend apiSchemas = ["IsaacJointAPI"]
+        )
+        {
+        }
+
+        over "gripper_joint2" (
+            prepend apiSchemas = ["IsaacJointAPI"]
+        )
+        {
+        }
+
+        over "gripper_mount" (
+            prepend apiSchemas = ["IsaacJointAPI"]
+        )
+        {
+        }
+    }
+}
+

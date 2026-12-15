@@ -1,0 +1,24 @@
+# Configurable ground placement targets (3 slots) and 4th-cup hold pose
+# Coordinates are in the world / robot base_link frame (meters, degrees).
+# You can freely adjust `pos` and `yaw_deg` here without changing code;
+# keep cup centers >= 0.16 m apart (cup length 0.15 m, max diameter 0.095 m)
+# and z ≈ 0.049 m for gentle flat placement on the z = 0 floor.
+
+default_cups: [0, 5, 2, 3]
+hold_last: true
+
+place_slots:
+  - name: slot0_right_back
+    pos: [0.34, 0.16, 0.047]
+    yaw_deg: 0.0
+  - name: slot1_right_front
+    pos: [0.36, -0.05, 0.047]
+    yaw_deg: 0.0
+  - name: slot2_left_front
+    pos: [-0.36, -0.05, 0.047]
+    yaw_deg: 0.0
+
+hold_pose:
+  name: hold_front_left
+  pos: [-0.15, 0.22, 0.36]
+  yaw_deg: 0.0
