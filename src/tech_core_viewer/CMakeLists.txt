@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.8)
+project(tech_core_viewer)
+find_package(ament_cmake REQUIRED)
+install(DIRECTORY meshes launch urdf rviz DESTINATION share/${PROJECT_NAME})
+install(FILES tech_core.sdf DESTINATION share/${PROJECT_NAME})
+ament_package()

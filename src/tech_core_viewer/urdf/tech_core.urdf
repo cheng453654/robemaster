@@ -1,0 +1,93 @@
+<?xml version="1.0"?>
+<robot name="tech_core">
+  <link name="tech_core">
+    <visual>
+      <origin xyz="-0.233 -0.319 -1.067" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="package://tech_core_viewer/meshes/part1.STL" scale="0.001 0.001 0.001"/>
+      </geometry>
+      <material name="main"><color rgba="0.3 0.6 0.9 0.6"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-0.233 -0.319 -1.067" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="package://tech_core_viewer/meshes/part1.STL" scale="0.001 0.001 0.001"/>
+      </geometry>
+    </collision>
+  </link>
+  <gazebo reference="tech_core">
+    <material><ambient>0.3 0.6 0.9 0.6</ambient><diffuse>0.3 0.6 0.9 0.6</diffuse><specular>0.1 0.1 0.1 1</specular></material>
+  </gazebo>
+
+  <link name="tech_core_p2">
+    <visual>
+      <origin xyz="-0.233 -0.230 -1.090" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="package://tech_core_viewer/meshes/part2.STL" scale="0.001 0.001 0.001"/>
+      </geometry>
+      <material name="orange"><color rgba="1 0.6 0 0.7"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-0.233 -0.230 -1.090" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="package://tech_core_viewer/meshes/part2.STL" scale="0.001 0.001 0.001"/>
+      </geometry>
+    </collision>
+  </link>
+  <gazebo reference="tech_core_p2">
+    <material><ambient>1 0.6 0 0.7</ambient><diffuse>1 0.6 0 0.7</diffuse></material>
+  </gazebo>
+
+  <joint name="j2" type="fixed">
+    <parent link="tech_core"/> <child link="tech_core_p2"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <link name="tech_core_p3">
+    <visual>
+      <origin xyz="-0.232 -0.070 -1.048" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="package://tech_core_viewer/meshes/part3.STL" scale="0.001 0.001 0.001"/>
+      </geometry>
+      <material name="cyan"><color rgba="0 0.8 0.8 0.7"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-0.232 -0.070 -1.048" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="package://tech_core_viewer/meshes/part3.STL" scale="0.001 0.001 0.001"/>
+      </geometry>
+    </collision>
+  </link>
+  <gazebo reference="tech_core_p3">
+    <material><ambient>0 0.8 0.8 0.7</ambient><diffuse>0 0.8 0.8 0.7</diffuse></material>
+  </gazebo>
+
+  <joint name="j3" type="fixed">
+    <parent link="tech_core"/> <child link="tech_core_p3"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <link name="tech_core_p4">
+    <visual>
+      <origin xyz="-0.234 -0.149 -1.171" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="package://tech_core_viewer/meshes/part4.STL" scale="0.001 0.001 0.001"/>
+      </geometry>
+      <material name="purple"><color rgba="0.7 0.3 0.9 0.7"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-0.234 -0.149 -1.171" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="package://tech_core_viewer/meshes/part4.STL" scale="0.001 0.001 0.001"/>
+      </geometry>
+    </collision>
+  </link>
+  <gazebo reference="tech_core_p4">
+    <material><ambient>0.7 0.3 0.9 0.7</ambient><diffuse>0.7 0.3 0.9 0.7</diffuse></material>
+  </gazebo>
+
+  <joint name="j4" type="fixed">
+    <parent link="tech_core"/> <child link="tech_core_p4"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+</robot>

@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<sdf version="1.6">
+  <model name="l_bar">
+    <static>true</static>
+    <link name="main">
+      <visual name="corner">
+        <pose>0.0048 0.0048 0 0 0 0</pose>
+        <geometry><box><size>0.0096 0.0096 0.0036</size></box></geometry>
+        <material><ambient>1 0 0 1</ambient><diffuse>1 0 0 1</diffuse></material>
+      </visual>
+      <visual name="leg1">
+        <pose>-0.0036 0.0048 0 0 0 0</pose>
+        <geometry><box><size>0.0072 0.0096 0.0036</size></box></geometry>
+        <material><ambient>1 0 0 1</ambient><diffuse>1 0 0 1</diffuse></material>
+      </visual>
+      <visual name="leg2">
+        <pose>0.0048 0.0132 0 0 0 0</pose>
+        <geometry><box><size>0.0096 0.0072 0.0036</size></box></geometry>
+        <material><ambient>1 0 0 1</ambient><diffuse>1 0 0 1</diffuse></material>
+      </visual>
+    </link>
+  </model>
+</sdf>

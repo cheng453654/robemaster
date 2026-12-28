@@ -1,0 +1,76 @@
+<?xml version="1.0"?>
+<sdf version="1.6">
+  <model name="tech_core">
+    <static>true</static>
+    <link name="base">
+      <pose>-0.2331 -0.2867 -1.1247 0 0 0</pose>
+      <visual name="v1"><geometry><mesh><uri>package://tech_core_viewer/meshes/part1.dae</uri><scale>0.001 0.001 0.001</scale></mesh></geometry>
+        <material><ambient>0.3 0.6 0.9 1</ambient><diffuse>0.3 0.6 0.9 1</diffuse></material></visual>
+      <visual name="v2"><geometry><mesh><uri>package://tech_core_viewer/meshes/part2.dae</uri><scale>0.001 0.001 0.001</scale></mesh></geometry>
+        <material><ambient>1 0.6 0 1</ambient><diffuse>1 0.6 0 1</diffuse></material></visual>
+      <visual name="v3"><geometry><mesh><uri>package://tech_core_viewer/meshes/part3.dae</uri><scale>0.001 0.001 0.001</scale></mesh></geometry>
+        <material><ambient>0 0.8 0.8 1</ambient><diffuse>0 0.8 0.8 1</diffuse></material></visual>
+      <visual name="v4"><geometry><mesh><uri>package://tech_core_viewer/meshes/part4.dae</uri><scale>0.001 0.001 0.001</scale></mesh></geometry>
+        <material><ambient>0.7 0.3 0.9 1</ambient><diffuse>0.7 0.3 0.9 1</diffuse></material></visual>
+      <visual name="L1_0">
+        <pose>0.26876 0.10682 1.14701 0 0 1.57129</pose>
+        <geometry><box><size>0.0308 0.0112 0.0042</size></box></geometry>
+        <material><ambient>1 0 0 1</ambient><diffuse>1 0 0 1</diffuse></material>
+      </visual>
+      <visual name="L1_1">
+        <pose>0.25897 0.09701 1.14701 0 0 1.57129</pose>
+        <geometry><box><size>0.0112 0.0308 0.0042</size></box></geometry>
+        <material><ambient>1 0 0 1</ambient><diffuse>1 0 0 1</diffuse></material>
+      </visual>
+      <visual name="L2_0">
+        <pose>0.20699 0.09686 1.14638 0 0 0</pose>
+        <geometry><box><size>0.0308 0.0112 0.0042</size></box></geometry>
+        <material><ambient>1 0 0 1</ambient><diffuse>1 0 0 1</diffuse></material>
+      </visual>
+      <visual name="L2_1">
+        <pose>0.19719 0.10666 1.14638 0 0 0</pose>
+        <geometry><box><size>0.0112 0.0308 0.0042</size></box></geometry>
+        <material><ambient>1 0 0 1</ambient><diffuse>1 0 0 1</diffuse></material>
+      </visual>
+      <visual name="L3_0">
+        <pose>0.19770 0.15826 1.14711 0 0 -1.57464</pose>
+        <geometry><box><size>0.0308 0.0112 0.0042</size></box></geometry>
+        <material><ambient>1 0 0 1</ambient><diffuse>1 0 0 1</diffuse></material>
+      </visual>
+      <visual name="L3_1">
+        <pose>0.20754 0.16802 1.14711 0 0 -1.57464</pose>
+        <geometry><box><size>0.0112 0.0308 0.0042</size></box></geometry>
+        <material><ambient>1 0 0 1</ambient><diffuse>1 0 0 1</diffuse></material>
+      </visual>
+      <visual name="L4_0">
+        <pose>0.27039 0.17083 1.14681 0 0 1.57064</pose>
+        <geometry><box><size>0.0096 0.0096 0.0042</size></box></geometry>
+        <material><ambient>1 0 0 1</ambient><diffuse>1 0 0 1</diffuse></material>
+      </visual>
+      <visual name="L4_1">
+        <pose>0.27039 0.16243 1.14681 0 0 1.57064</pose>
+        <geometry><box><size>0.0072 0.0096 0.0042</size></box></geometry>
+        <material><ambient>1 0 0 1</ambient><diffuse>1 0 0 1</diffuse></material>
+      </visual>
+      <visual name="L4_2">
+        <pose>0.26199 0.17083 1.14681 0 0 1.57064</pose>
+        <geometry><box><size>0.0096 0.0072 0.0042</size></box></geometry>
+        <material><ambient>1 0 0 1</ambient><diffuse>1 0 0 1</diffuse></material>
+      </visual>
+      <visual name="S1">
+        <pose>0.27015 0.14657 1.14749 0 0 0</pose>
+        <geometry><box><size>0.0096 0.0096 0.0036</size></box></geometry>
+        <material><ambient>1 0 0 1</ambient><diffuse>1 0 0 1</diffuse></material>
+      </visual>
+      <visual name="S2">
+        <pose>0.24780 0.17039 1.14696 0 0 0</pose>
+        <geometry><box><size>0.0096 0.0096 0.0036</size></box></geometry>
+        <material><ambient>1 0 0 1</ambient><diffuse>1 0 0 1</diffuse></material>
+      </visual>
+      <collision name="c1"><geometry><mesh><uri>package://tech_core_viewer/meshes/part1.STL</uri><scale>0.001 0.001 0.001</scale></mesh></geometry></collision>
+      <collision name="c2"><geometry><mesh><uri>package://tech_core_viewer/meshes/part2.STL</uri><scale>0.001 0.001 0.001</scale></mesh></geometry></collision>
+      <collision name="c3"><geometry><mesh><uri>package://tech_core_viewer/meshes/part3.STL</uri><scale>0.001 0.001 0.001</scale></mesh></geometry></collision>
+      <collision name="c4"><geometry><mesh><uri>package://tech_core_viewer/meshes/part4.STL</uri><scale>0.001 0.001 0.001</scale></mesh></geometry></collision>
+    </link>
+  </model>
+</sdf>
