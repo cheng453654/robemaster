@@ -31,7 +31,12 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, Image
 from tf2_ros import TransformBroadcaster
 
+_HERE = os.path.dirname(os.path.realpath(__file__))
 OV_PKG_PATHS = [
+    # 仓库自带的 vendored 副本（换机器也能用）
+    os.path.join(_HERE, "..", "..", "BIT_RM_eng_vision", "src",
+                 "pose_detect_pkg"),
+    # 兼容原来外部项目路径
     "/home/cheng/my_program/ros2_ws/src/BIT_RM_eng_vision/src/pose_detect_pkg",
     "/home/cheng/my_program/ros2_ws/install/pose_detect_pkg/lib/python3.10/site-packages",
 ]
