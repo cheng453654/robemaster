@@ -1,0 +1,92 @@
+# 真机相机参数（camera_node 启动时直接读取本文件）
+# 当前默认：Intel RealSense D435i（USB 2.1），640x480@30。
+#
+# 切回海康（Hikrobot / MVS）：
+#   driver: "hikrobot"，同时把 width/height/offset_y 改回 960/720/152，
+#   并把 pnp_solver_pkg/config/camera_info_hikrobot_960x720.yaml 覆盖成 camera_info.yaml。
+#
+# driver:
+#   hikrobot  → 海康，需要标准 MVS SDK（默认 /opt/MVS）；取流用 ctypes 加载 libMvCameraControl.so。
+#   realsense → Intel RealSense D435i，需要 /usr/bin/python3 的 pyrealsense2。
+#
+# ⚠️ realsense 路径复用下面所有键，但语义有差异：
+#   · width/height/fps 是【离散的 profile 枚举】。D435i 不支持请求值时驱动会
+#     WARN 并回退到最接近的实际 profile —— 分辨率一变主点就变，
+#     pnp_solver_pkg/config/camera_info.yaml 里的内参随即失效。
+#   · 本机 D435i 走 USB 2.1：640x480@30 实测稳定 30.0fps。
+#     曝光受 100µs 单位影响：500 以上会掉帧（500→20fps、3000→3.3fps）。
+#     换 USB3 蓝口后同一配置仍是 30fps，不需要改代码。
+#   · offset_x/offset_y 被忽略（D435i 无硬件 ROI），驱动内恒为 (0, 0)。
+#   · trigger_enable/trigger_source 被忽略（D435i 不支持触发），首次开流告警一次。
+#   · gain 是 RealSense 单位（0~128），不是 dB；wb_r/g/b 不支持。
+#   · 下面的 auto_exposure/brightness/contrast/gamma/saturation/sharpness/
+#     backlight_compensation/power_line_frequency/white_balance/frames_queue_size/
+#     auto_exposure_priority 是 D435i ISP 参数，海康驱动不接收（camera_node 只对
+#     realsense 传），切回海康时这些键会被忽略。
+driver: "realsense"
+
+# 相机序列号；留空 = 自动使用第一台识别到的相机（本机 D435i 为 140122074421）
+sn: ""
+# ======================= 比赛配置（当前生效：D435i / USB2）=======================
+# 采集 + 发布目标帧率（本机 USB2 实测 30 fps）
+fps: 30.0
+# 目标分辨率（驱动会回读相机实际值；海康相机不支持该尺寸时会 clamp）
+width: 640
+height: 480
+# ★ROI 裁剪原点：仅海康硬件 ROI 使用。D435i 无硬件 ROI，驱动忽略并恒用 (0, 0)。
+#   切回海康时必须恢复 offset_y: 152（960x720 标定对应 (0, 152)），
+#   否则画面平移、camera_info.yaml 里的 cx/cy 静默失效 → PnP 稳定输出错误位姿且不报错。
+offset_x: 0
+offset_y: 0
+binning: 1
+# ======================= 防炫光配置（当前生效：用户选定"暗档"）=======================
+# 目标：蓝色/红色发光灯条。灯条自发光，最容易把传感器打饱和并产生光晕。
+# 策略：极短曝光 + 压低对比/亮度/gamma + 降锐化 + 固定白平衡。
+# 本档（用户选定"暗档"）实测（640x480@30，scripts/glare_tune.py）：
+#   mean=25.0  p99=187  sat>=250=0.02%  hot>=235=0.05%  dark<=10=20.82%  fps=30
+# 取舍：约 20.8% 暗像素是预期代价 —— 优先保证灯条不过曝、光晕最小。
+# ⚠️ 用户已确认这组"差不多"，验收/清扫时不要擅自调亮。
+#
+# ⚠️ 本机 D435i 固件（5.13.0.50）的 Exposure 选项按 **100µs** 计，不是 1µs：
+#    50 = 5ms；5ms << 33.3ms 帧周期，所以仍能跑 640x480@30。
+#    500 = 50ms → 20fps；3000 = 300ms → 3.3fps。防炫光优先降曝光。
+# 现场调参（保持 30fps 的前提下）：
+#   · 目标本体快看不见 → 先把 gain 提到 96，或 brightness 调到 0（不要加曝光）；
+#   · 灯条仍太亮       → 再把 exposure_us 降到 30（3ms）。
+# gain 是 RealSense 单位 0~128，不是 dB。
+# 切回海康：driver: "hikrobot"、width/height=960/720、offset_y: 152、
+#   exposure_us: 3000.0、gain: 16.0，并把 camera_info_hikrobot_960x720.yaml
+#   覆盖成 camera_info.yaml（这些 ISP 键会被海康驱动忽略）。
+# 注意：改曝光/增益/ISP【不影响内参正确性】——焦距、主点、畸变是几何量；
+# 但改 width/height/offset_* 会改主点位置，必须重新标定。
+auto_exposure: false
+exposure_us: 50.0        # 单位 100µs → 5ms
+gain: 64.0
+brightness: -8.0         # -64..64，负值压暗
+contrast: 30.0           # 0..100，低于默认 50，压缩高光
+gamma: 150.0             # 100..500，低于默认 300，强压中间调/高光
+saturation: 60.0         # 0..100，略低于默认 64，减少彩色溢出
+sharpness: 25.0          # 0..100，低于默认 50，减少亮边光晕
+backlight_compensation: 0.0
+power_line_frequency: 1.0  # 1=50Hz（国内），2=60Hz，0=off
+frames_queue_size: 1.0     # 队列越小延迟越低，避免积压旧帧
+auto_exposure_priority: 0.0
+# 兼容键：大恒/海康驱动按像素格式自动转 Bayer；RealSense 直接取 bgr8，不用它。
+bayer_mode: 0
+# 白平衡: off=手动(用 wb_r/g/b) | once=启动时自动一次 | continuous=持续自动
+# 灯条是红/蓝强色源，AWB 会被带偏 → 固定 4600K。
+# （D435i 只支持自动/关闭 + 色温，wb_r/g/b 在 realsense 路径被忽略）
+wb_mode: "off"
+white_balance: 4600.0   # 色温 K，D435i 范围 2800~6500
+wb_r: 1.0
+wb_g: 1.0
+wb_b: 1.0
+# 触发: false=连续采图; true=触发模式（D435i 不支持触发，忽略）
+trigger_enable: false
+# 触发源: software | line0 | line1 | line2 | line3
+trigger_source: "software"
+# 掉线重试间隔 / 无新帧重启超时（秒）
+retry_interval_s: 2.0
+no_frame_timeout_s: 3.0
+frame_id: "camera"
+camera_info_topic: "/camera/camera_info"

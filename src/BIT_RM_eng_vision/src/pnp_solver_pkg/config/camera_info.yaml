@@ -1,0 +1,63 @@
+# Intel RealSense D435i 彩色相机内参（640x480@30, bgr8）
+# 由 pyrealsense2 2.59.1 从 SDK profile.get_intrinsics() 直接读取生成：
+#   fx=602.8960571289062 fy=602.8346557617188
+#   cx=324.39373779296875 cy=244.41075134277344
+#   model=inverse_brown_conrady, coeffs=[0,0,0,0,0]
+# 畸变系数全 0，因此用 plumb_bob + 0 系数表示（与 PnP 的 cv2.solvePnPRansac 兼容）。
+# ⚠️ 换 USB3 / 改分辨率后必须按实际 profile 重新生成；海康 960x720 的旧标定见
+#    camera_info_hikrobot_960x720.yaml。
+image_width: 640
+image_height: 480
+camera_name: realsense_d435i_color
+distortion_model: plumb_bob
+camera_matrix:
+  rows: 3
+  cols: 3
+  data:
+  - 602.8960571289062
+  - 0.0
+  - 324.39373779296875
+  - 0.0
+  - 602.8346557617188
+  - 244.41075134277344
+  - 0.0
+  - 0.0
+  - 1.0
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data:
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data:
+  - 1.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 1.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 1.0
+projection_matrix:
+  rows: 3
+  cols: 4
+  data:
+  - 602.8960571289062
+  - 0.0
+  - 324.39373779296875
+  - 0.0
+  - 0.0
+  - 602.8346557617188
+  - 244.41075134277344
+  - 0.0
+  - 0.0
+  - 0.0
+  - 1.0
+  - 0.0
